@@ -1,0 +1,11 @@
+{
+  "name": "UstadGo",
+  "description": "AI-Powered Fair-Wage Home Service Estimator, Multi-Agent Dispatch & Ustad Marketplace PWA for Lahore.",
+  "requestFramePermissions": [
+    "microphone",
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

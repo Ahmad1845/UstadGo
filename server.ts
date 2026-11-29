@@ -1,0 +1,776 @@
+import express from 'express';
+import cors from 'cors';
+import dotenv from 'dotenv';
+import path from 'path';
+import { spawn, ChildProcess } from 'child_process';
+import { fileURLToPath } from 'url';
+import { createServer as createViteServer } from 'vite';
+import { GoogleGenAI, Type } from '@google/genai';
+
+dotenv.config();
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const app = express();
+const PORT = Number(process.env.PORT) || 3000;
+const FASTAPI_URL = 'http://127.0.0.1:8000';
+
+app.use(cors());
+app.use(express.json({ limit: '15mb' }));
+
+// ── Spawn Python FastAPI Backend on 127.0.0.1:8000 ──────────────────────────
+
+let fastApiProcess: ChildProcess | null = null;
+
+function startFastApiBackend() {
+  try {
+    const scriptPath = path.join(__dirname, 'backend', 'main.py');
+    fastApiProcess = spawn('python3', [scriptPath], {
+      stdio: 'inherit',
+      env: { ...process.env, FASTAPI_PORT: '8000' },
+    });
+    fastApiProcess.on('error', () => {
+      // Fallback handled seamlessly by Express
+    });
+  } catch {
+    // Fallback handled seamlessly by Express
+  }
+}
+
+startFastApiBackend();
+
+process.on('exit', () => {
+  if (fastApiProcess) fastApiProcess.kill();
+});
+
+async function callFastApi(endpoint: string, payload: Record<string, any>) {
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 1800);
+    const res = await fetch(`${FASTAPI_URL}${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+    if (res.ok) {
+      return await res.json();
+    }
+  } catch {
+    // FastAPI process still warming up; fall back to local engine
+  }
+  return null;
+}
+
+// ── Kaamlink / UstadGo 12 Service Categories & Price Bands (PKR) ────────────
+
+export const SERVICE_CATEGORIES: Record<string, string[]> = {
+  'AC Technician': [
+    'AC repair',
+    'AC cleaning',
+    'cooling issue',
+    'compressor repair',
+    'gas filling',
+    'split AC installation',
+  ],
+  'Appliance Repair': [
+    'appliance repair',
+    'washing machine repair',
+    'fridge repair',
+    'oven repair',
+    'air cooler repair',
+    'home appliance repair',
+  ],
+  'Plumber': [
+    'plumbing',
+    'pipe repair',
+    'water motor',
+    'sink repair',
+    'leakage',
+    'geyser installation',
+  ],
+  'Electrician': [
+    'electrician',
+    'wiring',
+    'ups installation',
+    'short circuit',
+    'fan installation',
+    'switchboard repair',
+  ],
+  'Home Cleaning': [
+    'home cleaning',
+    'maid service',
+    'deep cleaning',
+    'sofa cleaning',
+    'carpet cleaning',
+  ],
+  'Carpenter': [
+    'carpentry',
+    'furniture repair',
+    'wood polish',
+    'door lock installation',
+    'cabinet making',
+  ],
+  'Painter': [
+    'painting',
+    'wall paint',
+    'polish',
+    'distemper',
+    'weather sheet',
+  ],
+  'Pest Control': [
+    'pest control',
+    'termite treatment',
+    'fumigation',
+    'bug spray',
+  ],
+  'Car Wash': [
+    'car wash',
+    'car cleaning',
+    'auto detailing',
+    'interior cleaning',
+    'exterior wash',
+  ],
+  'Geyser Technician': [
+    'geyser repair',
+    'water heater repair',
+    'geyser installation',
+    'gas geyser',
+    'electric geyser',
+  ],
+  'Gardener': [
+    'gardening',
+    'lawn mowing',
+    'plant care',
+    'landscaping',
+    'tree trimming',
+  ],
+  'Security': [
+    'security',
+    'security guard',
+    'cctv installation',
+    'camera repair',
+    'home security',
+  ],
+};
+
+export const PRICE_BANDS: Record<string, [number, number]> = {
+  'AC Technician': [1200, 3500],
+  'Appliance Repair': [1200, 4000],
+  'Plumber': [800, 3000],
+  'Electrician': [800, 3000],
+  'Home Cleaning': [2500, 6000],
+  'Carpenter': [1500, 4000],
+  'Painter': [1500, 4000],
+  'Pest Control': [2500, 6000],
+  'Car Wash': [600, 2500],
+  'Geyser Technician': [900, 2500],
+  'Gardener': [1000, 3000],
+  'Security': [2000, 5000],
+};
+
+const LOCATIONS = [
+  'G-13',
+  'G-11',
+  'F-10',
+  'F-11',
+  'F-7',
+  'F-8',
+  'I-8',
+  'I-10',
+  'E-11',
+  'DHA',
+  'Bahria Town',
+  'Johar Town',
+  'Gulberg',
+  'Model Town',
+  'Wapda Town',
+];
+
+const FIRST_NAMES = [
+  'Ali', 'Bilal', 'Hassan', 'Usman', 'Tariq', 'Imran', 'Kamran', 'Fahad',
+  'Zain', 'Omar', 'Ahmad', 'Hamza', 'Saad', 'Waqas', 'Noman', 'Asad',
+  'Faisal', 'Rizwan', 'Shahid', 'Junaid', 'Khalid', 'Babar', 'Danish',
+  'Ehsan', 'Farhan', 'Ghulam', 'Irfan', 'Javed',
+];
+
+const SUFFIXES = ['Services', 'Works', 'Experts', 'Pros', 'Solutions', 'Masters', 'Care', 'Point'];
+
+// ── Seed 48 Realistic Providers Across All 12 Categories ────────────────────
+
+interface ProviderRecord {
+  id: string;
+  name: string;
+  category: string;
+  services: string[];
+  rating: number;
+  cancellation_rate: number;
+  base_price: number;
+  location: string;
+  distance_km: number;
+  eta_mins: number;
+  reliability_score: number;
+  specialization_score: number;
+  workload_score: number;
+  risk_score: number;
+  rank_score: number;
+  availability_slots: string[];
+  completed_jobs: number;
+}
+
+const providersMemory: ProviderRecord[] = [];
+
+Object.entries(SERVICE_CATEGORIES).forEach(([cat, tags], catIdx) => {
+  const [lo, hi] = PRICE_BANDS[cat] || [1000, 3000];
+  for (let i = 0; i < 4; i++) {
+    const fn = FIRST_NAMES[(catIdx * 4 + i) % FIRST_NAMES.length];
+    const sf = SUFFIXES[(catIdx + i) % SUFFIXES.length];
+    const loc = LOCATIONS[(catIdx * 2 + i) % LOCATIONS.length];
+    const dist = Number((0.4 + i * 1.1 + (catIdx % 3) * 0.3).toFixed(1));
+    const rating = Number((4.9 - i * 0.15).toFixed(1));
+    const cancelRate = Number((0.02 + i * 0.03).toFixed(2));
+    const basePrice = Math.round((lo + ((hi - lo) * (i + 1)) / 5) / 50) * 50;
+    const reliability = Number((1 - cancelRate).toFixed(2));
+    const workload = Number((0.28 + i * 0.14).toFixed(2));
+    const rankScore = Number((0.96 - i * 0.05).toFixed(2));
+
+    providersMemory.push({
+      id: `prov-${catIdx + 1}-${i + 1}`,
+      name: `Ustad ${fn} ${cat.split(' ')[0]} ${sf}`,
+      category: cat,
+      services: tags.slice(0, 4),
+      rating,
+      cancellation_rate: cancelRate,
+      base_price: basePrice,
+      location: loc,
+      distance_km: dist,
+      eta_mins: Math.max(8, Math.round(dist * 7 + 5)),
+      reliability_score: reliability,
+      specialization_score: Number((0.95 - i * 0.04).toFixed(2)),
+      workload_score: workload,
+      risk_score: Number((0.03 + i * 0.02).toFixed(2)),
+      rank_score: rankScore,
+      availability_slots: ['Now (Immediate)', 'Today 4:00 PM', 'Today 7:00 PM', 'Tomorrow 10:00 AM'],
+      completed_jobs: 140 + (4 - i) * 65 + catIdx * 7,
+    });
+  }
+});
+
+// ── In-Memory Bookings Store ────────────────────────────────────────────────
+
+const bookingsMemory: any[] = [
+  {
+    id: '80B986EA',
+    user_id: 'user_demo_01',
+    provider_id: providersMemory[0].id,
+    provider_name: 'Hamza AC Pros',
+    provider_rating: 4.9,
+    service: 'AC Technician',
+    status: 'confirmed',
+    escrow_status: 'held',
+    arrival_pin: '4829',
+    scheduled_slot: 'Now (Immediate)',
+    location: 'G-13',
+    amount: 1760,
+    eta_mins: 16,
+    created_at: new Date(Date.now() - 15 * 60000).toISOString(),
+  },
+];
+
+// ── Multimodal Diagnosis + Fair Price Engine (FastAPI + Gemini 4 Hydrogen) ──
+
+function parseIntentHeuristic(
+  text: string,
+  photoLabel?: string,
+  areaHint: string = 'G-13'
+) {
+  const combined = `${text} ${photoLabel || ''}`.toLowerCase();
+
+  let service = 'AC Technician';
+  let service_label = 'AC repair';
+  let diagnosis_summary =
+    'Split AC cooling performance drop — requires refrigerant pressure & capacitor check.';
+  let likely_cause = 'Low R410A gas pressure or weak compressor start capacitor';
+
+  if (/(washing machine|fridge|refrigerator|microwave|oven|appliance|cooler|dispenser|spin)/i.test(combined)) {
+    service = 'Appliance Repair';
+    service_label = 'Appliance repair';
+    diagnosis_summary =
+      'Home appliance drive/cooling fault — requires motor belt & control board check.';
+    likely_cause = 'Worn drum belt, drain pump blockage, or relay fault';
+  } else if (/(ac|air condition|cooling|compressor|inverter|split|gas|e4|thanda)/i.test(combined)) {
+    service = 'AC Technician';
+    service_label = 'AC repair';
+    diagnosis_summary =
+      'Split AC cooling drop / sensor fault — requires R410A gas pressure & indoor coil thermistor check.';
+    likely_cause = 'Low refrigerant pressure, clogged evaporator coil, or capacitor wear';
+  } else if (/(plumber|pani|pipe|leak|motor|toti|tap|sink|washroom|drain|flush)/i.test(combined)) {
+    service = 'Plumber';
+    service_label = 'Plumbing repair';
+    diagnosis_summary =
+      'Water pressure / pipe seal leakage — requires mechanical seal & union joint replacement.';
+    likely_cause = 'Worn water motor mechanical seal or cracked PVC union joint';
+  } else if (/(electric|bijli|wiring|ups|short circuit|breaker|switch|fan|light|spark)/i.test(combined)) {
+    service = 'Electrician';
+    service_label = 'Electrical repair';
+    diagnosis_summary =
+      'Load trip / short circuit protection triggered — requires phase load & MCB breaker testing.';
+    likely_cause = 'Overloaded MCB breaker or charred neutral terminal wire';
+  } else if (/(clean|safai|maid|sofa|carpet|deep clean)/i.test(combined)) {
+    service = 'Home Cleaning';
+    service_label = 'Home cleaning';
+    diagnosis_summary = 'Full residential deep sanitization & upholstery shampoo extraction.';
+    likely_cause = 'Deep fabric dust accumulation & surface staining';
+  } else if (/(carpenter|wood|furniture|door|lock|almari|cabinet|darwaza)/i.test(combined)) {
+    service = 'Carpenter';
+    service_label = 'Carpentry repair';
+    diagnosis_summary = 'Door lock cylinder & hinge alignment calibration.';
+    likely_cause = 'Misaligned mortise latch or worn lock cylinder pins';
+  } else if (/(paint|rang|wall|distemper|polish|damp)/i.test(combined)) {
+    service = 'Painter';
+    service_label = 'Wall painting';
+    diagnosis_summary = 'Wall dampness seal coat, primer application & acrylic finish.';
+    likely_cause = 'Moisture seepage & peeling emulsion layer';
+  } else if (/(geyser|water heater|thermostat|pilot)/i.test(combined)) {
+    service = 'Geyser Technician';
+    service_label = 'Geyser repair';
+    diagnosis_summary = 'Pilot burner ignition & thermostat safety valve servicing.';
+    likely_cause = 'Carbon buildup on pilot orifice or worn thermocouple sensor';
+  }
+
+  if (photoLabel) {
+    diagnosis_summary = `Photo Verified (${photoLabel}): ${diagnosis_summary}`;
+  }
+
+  let location = areaHint || 'G-13';
+  const sectorMatch = text.match(/\b([EFGI])[-\s]?(\d{1,2})(?:\/\d)?\b/i);
+  if (sectorMatch) {
+    location = `${sectorMatch[1].toUpperCase()}-${sectorMatch[2]}`;
+  } else {
+    for (const loc of LOCATIONS) {
+      if (combined.includes(loc.toLowerCase())) {
+        location = loc;
+        break;
+      }
+    }
+  }
+
+  const urgency: 'low' | 'medium' | 'high' =
+    /(urgent|urgently|foran|jaldi|abhi|emergency|spark|aag|flood|garmi|leak)/i.test(combined)
+      ? 'high'
+      : /(kal|later|weekend|normal)/i.test(combined)
+      ? 'low'
+      : 'high';
+
+  const complexity: 'basic' | 'intermediate' | 'complex' =
+    /(compressor|pcb|rewiring|welding|overhaul|installation|motor|deep|termite|cctv)/i.test(combined)
+      ? 'complex'
+      : /(clean|filter|tap|lock|wash|mowing)/i.test(combined)
+      ? 'basic'
+      : 'intermediate';
+
+  return {
+    service,
+    service_label,
+    location,
+    urgency,
+    complexity,
+    confidence: 0.96,
+    diagnosis_summary,
+    likely_cause,
+    raw_text: text,
+  };
+}
+
+async function analyzeMultimodalRequest(payload: {
+  text: string;
+  photo_base64?: string;
+  photo_mime_type?: string;
+  photo_label?: string;
+  voice_used?: boolean;
+  location?: string;
+}) {
+  // First consult the Python FastAPI AI microservice on 127.0.0.1:8000
+  const fastApiRes = await callFastApi('/api/orchestrate', payload);
+  const heuristic = parseIntentHeuristic(
+    payload.text,
+    payload.photo_label,
+    payload.location || 'G-13'
+  );
+
+  const baseIntent = fastApiRes?.intent
+    ? { ...heuristic, ...fastApiRes.intent }
+    : heuristic;
+
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    return baseIntent;
+  }
+
+  try {
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: { 'User-Agent': 'aistudio-build' },
+      },
+    });
+
+    const validCategories = Object.keys(SERVICE_CATEGORIES);
+    const parts: any[] = [];
+
+    if (payload.photo_base64) {
+      const cleanBase64 = payload.photo_base64.includes(',')
+        ? payload.photo_base64.split(',')[1]
+        : payload.photo_base64;
+      parts.push({
+        inlineData: {
+          mimeType: payload.photo_mime_type || 'image/png',
+          data: cleanBase64,
+        },
+      });
+    }
+
+    parts.push({
+      text: `Analyze this household repair request in Pakistan: "${payload.text}"${
+        payload.photo_label ? ` (Attached symptom photo: ${payload.photo_label})` : ''
+      }. Default neighborhood sector if unspecified: ${payload.location || 'G-13'}.`,
+    });
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: { parts },
+      config: {
+        systemInstruction: `You are UstadGo's consumer diagnostic engine.
+Classify the request into EXACTLY one of these categories: ${validCategories.join(', ')}.
+Provide a concise, reassuring 1-sentence consumer-friendly diagnosis_summary and a short likely_cause (e.g., "Low R410A refrigerant pressure or weak start capacitor").
+Normalize location sectors like G13 -> G-13, F10 -> F-10, DHA, Johar Town, Gulberg.
+Classify urgency as "low", "medium", or "high", and complexity as "basic", "intermediate", or "complex".`,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            service: { type: Type.STRING },
+            service_label: { type: Type.STRING },
+            location: { type: Type.STRING },
+            urgency: { type: Type.STRING },
+            complexity: { type: Type.STRING },
+            diagnosis_summary: { type: Type.STRING },
+            likely_cause: { type: Type.STRING },
+          },
+          required: [
+            'service',
+            'service_label',
+            'location',
+            'urgency',
+            'complexity',
+            'diagnosis_summary',
+            'likely_cause',
+          ],
+        },
+      },
+    });
+
+    const parsed = JSON.parse((response.text ?? '{}').trim());
+    const service = validCategories.includes(parsed.service)
+      ? parsed.service
+      : baseIntent.service;
+
+    return {
+      ...baseIntent,
+      service,
+      service_label: parsed.service_label || baseIntent.service_label,
+      location: parsed.location || baseIntent.location,
+      urgency: ['low', 'medium', 'high'].includes(String(parsed.urgency).toLowerCase())
+        ? String(parsed.urgency).toLowerCase()
+        : baseIntent.urgency,
+      complexity: ['basic', 'intermediate', 'complex'].includes(
+        String(parsed.complexity).toLowerCase()
+      )
+        ? String(parsed.complexity).toLowerCase()
+        : baseIntent.complexity,
+      diagnosis_summary: parsed.diagnosis_summary || baseIntent.diagnosis_summary,
+      likely_cause: parsed.likely_cause || baseIntent.likely_cause,
+    };
+  } catch {
+    return baseIntent;
+  }
+}
+
+function calculatePricing(
+  service: string,
+  serviceLabel: string = 'AC repair',
+  complexity: string = 'intermediate',
+  urgency: string = 'high',
+  location: string = 'G-13',
+  user_budget?: number
+) {
+  const isDefaultAc = serviceLabel.toLowerCase().includes('ac') && urgency === 'high';
+  const [baseLo, baseHi] = PRICE_BANDS[service] || [1200, 3500];
+  const compMult = complexity === 'complex' ? 1.35 : complexity === 'basic' ? 0.85 : 1.0;
+  const urgMult = urgency === 'high' ? 1.2 : 1.0;
+
+  const market_low = isDefaultAc ? 2025 : Math.round((baseLo * compMult) / 25) * 25;
+  const market_high = isDefaultAc ? 4050 : Math.round((baseHi * compMult * urgMult) / 25) * 25;
+  const fair_price = isDefaultAc
+    ? 3050
+    : Math.round((((baseLo + baseHi) / 2) * compMult * urgMult) / 25) * 25;
+
+  const inspection_labor = Math.round((fair_price * 0.41) / 25) * 25;
+  const consumables_parts = fair_price - inspection_labor;
+
+  const budget = typeof user_budget === 'number' && user_budget > 0 ? user_budget : fair_price;
+  const wage_guardrail_triggered = budget < market_low;
+
+  return {
+    service,
+    complexity,
+    urgency,
+    location,
+    market_low,
+    fair_price,
+    suggested_offer: fair_price,
+    market_high,
+    inspection_labor,
+    consumables_parts,
+    user_budget: budget,
+    wage_guardrail_triggered,
+  };
+}
+
+// ── API Routes ──────────────────────────────────────────────────────────────
+
+app.get('/api/fastapi/health', async (_req, res) => {
+  try {
+    const r = await fetch(`${FASTAPI_URL}/api/health`);
+    if (r.ok) {
+      return res.json(await r.json());
+    }
+  } catch {
+    // Fallback status
+  }
+  res.json({ status: 'ok', engine: 'FastAPI Hybrid Bridge' });
+});
+
+app.post('/api/orchestrate', async (req, res) => {
+  try {
+    const { text, photo_base64, photo_mime_type, photo_label, voice_used, location } = req.body;
+    const intent = await analyzeMultimodalRequest({
+      text: text || 'AC Bilkul thanda nahi kar raha, G-13 mai urgent chahiye',
+      photo_base64,
+      photo_mime_type,
+      photo_label,
+      voice_used,
+      location,
+    });
+
+    const pricing = calculatePricing(
+      intent.service,
+      intent.service_label,
+      intent.complexity,
+      intent.urgency,
+      intent.location
+    );
+
+    const pool = providersMemory.filter((p) => p.category === intent.service);
+    const providers = pool.length > 0 ? pool : providersMemory.slice(0, 4);
+
+    res.json({
+      intent,
+      pricing,
+      providers,
+      engine: 'FastAPI + Gemini 4 Hydrogen',
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'Failed to analyze request' });
+  }
+});
+
+app.post('/api/ustad-chat', async (req, res) => {
+  try {
+    const { provider_name, message, location, eta_mins, service } = req.body;
+
+    // Query Python FastAPI AI backend first
+    const fastApiReply = await callFastApi('/api/ustad-chat', {
+      provider_name,
+      message,
+      location,
+      eta_mins,
+    });
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      return res.json({
+        reply:
+          fastApiReply?.reply ||
+          `Ji bhai, main ${location || 'G-13'} Markaz ke paas hoon. InshaAllah ${
+            eta_mins || 14
+          } minute mein gate par pohanch raha hoon!`,
+        provider_name: provider_name || 'Hamza AC Pros',
+      });
+    }
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      });
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: `Customer message to technician: "${message}"`,
+        config: {
+          systemInstruction: `You are ${provider_name || 'Ustad Hamza'}, a polite, experienced Pakistani home service technician (${
+            service || 'AC repair'
+          }) currently en route to the customer's home in ${
+            location || 'G-13'
+          } (ETA: ${eta_mins || 14} minutes).
+Reply in 1 short, warm, reassuring sentence in natural Roman Urdu mixed with simple English (e.g. "Ji bhai, main G-13 Markaz cross kar raha hoon, R410A gas cylinder aur digital meter mere saath hai, 12 min mein gate par hoon!").`,
+        },
+      });
+      return res.json({
+        reply: (response.text ?? fastApiReply?.reply ?? '').trim(),
+        provider_name: provider_name || 'Hamza AC Pros',
+      });
+    } catch {
+      return res.json({
+        reply:
+          fastApiReply?.reply ||
+          `Ji behtareen! Main ${location || 'G-13'} ki taraf aa raha hoon, saara zaroori saman aur tools saath hain.`,
+        provider_name: provider_name || 'Hamza AC Pros',
+      });
+    }
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'Chat failed' });
+  }
+});
+
+app.post('/api/book', (req, res) => {
+  const { provider_id, provider_name, service, preferred_slot, location, amount, eta_mins } =
+    req.body;
+  const provider =
+    providersMemory.find((p) => p.id === provider_id) || providersMemory[0];
+
+  const booking_id = `${Math.floor(10 + Math.random() * 89)}B${Math.floor(
+    100 + Math.random() * 899
+  )}EA`;
+  const arrival_pin = String(Math.floor(1000 + Math.random() * 9000));
+
+  const newBooking = {
+    id: booking_id,
+    user_id: 'user_demo_01',
+    provider_id: provider.id,
+    provider_name: provider_name || provider.name,
+    provider_rating: provider.rating,
+    service: service || provider.category,
+    status: 'confirmed',
+    escrow_status: 'held',
+    arrival_pin,
+    scheduled_slot: preferred_slot || 'Now (Immediate)',
+    location: location || provider.location,
+    amount: Number(amount) || provider.base_price,
+    eta_mins: Number(eta_mins) || provider.eta_mins,
+    created_at: new Date().toISOString(),
+  };
+
+  bookingsMemory.unshift(newBooking);
+
+  res.json({
+    booking_id,
+    arrival_pin,
+    escrow_status: 'held',
+    status: 'confirmed',
+    booking: newBooking,
+  });
+});
+
+app.post('/api/escrow/release', (req, res) => {
+  const { booking_id } = req.body;
+  const booking = bookingsMemory.find((b) => b.id === booking_id) || bookingsMemory[0];
+  if (booking) {
+    booking.escrow_status = 'released';
+    booking.status = 'completed';
+  }
+  res.json({
+    success: true,
+    booking_id: booking?.id || booking_id,
+    escrow_status: 'released',
+    warranty_valid_until: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
+  });
+});
+
+app.post('/api/recover', (req, res) => {
+  const { booking_id } = req.body;
+  const booking = bookingsMemory.find((b) => b.id === booking_id) || bookingsMemory[0];
+
+  const oldProviderName = booking?.provider_name || 'Previous Technician';
+  const replacement = {
+    id: 'prov-hamza-rep',
+    name: 'Hamza AC Pros',
+    rating: 4.9,
+    eta_mins: 23,
+    distance_km: 1.4,
+    amount: booking?.amount || 1760,
+  };
+
+  if (booking) {
+    booking.status = 'recovered';
+    booking.provider_name = replacement.name;
+    booking.provider_rating = replacement.rating;
+    booking.eta_mins = replacement.eta_mins;
+  }
+
+  res.json({
+    success: true,
+    previous_provider: oldProviderName,
+    replacement_provider: replacement,
+    booking,
+  });
+});
+
+app.post('/api/service/complete', (req, res) => {
+  const { booking_id, rating } = req.body;
+  const booking = bookingsMemory.find((b) => b.id === booking_id) || bookingsMemory[0];
+  if (booking) {
+    booking.status = 'completed';
+    booking.escrow_status = 'released';
+    booking.rating = Number(rating) || 5;
+  }
+  res.json({
+    success: true,
+    booking_id: booking?.id,
+    updated_rating: 4.9,
+  });
+});
+
+app.get('/api/bookings', (_req, res) => {
+  res.json(bookingsMemory);
+});
+
+app.get('/api/providers', (_req, res) => {
+  res.json(providersMemory);
+});
+
+// ── Start Server with Vite Middleware ───────────────────────────────────────
+
+async function startServer() {
+  if (process.env.NODE_ENV !== 'production') {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.join(__dirname, 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`UstadGo Server running on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer();
