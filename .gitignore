@@ -1,6 +1,7 @@
 node_modules/
 .expo/
 dist/
+dev-dist/
 npm-debug.*
 *.jks
 *.p8
@@ -20,5 +21,6 @@ output_docs.txt
 expo_qr.png
 generate_qr.py
 render.yaml
+.vercel
 *.docx
 *.pdf
