@@ -500,22 +500,19 @@ Classify urgency as "low", "medium", or "high", and complexity as "basic", "inte
 
 function calculatePricing(
   service: string,
-  serviceLabel: string = 'AC repair',
+  _serviceLabel: string = 'General repair',
   complexity: string = 'intermediate',
-  urgency: string = 'high',
+  urgency: string = 'medium',
   location: string = 'G-13',
   user_budget?: number
 ) {
-  const isDefaultAc = serviceLabel.toLowerCase().includes('ac') && urgency === 'high';
-  const [baseLo, baseHi] = PRICE_BANDS[service] || [1200, 3500];
+  const [baseLo, baseHi] = PRICE_BANDS[service] || [1000, 3000];
   const compMult = complexity === 'complex' ? 1.35 : complexity === 'basic' ? 0.85 : 1.0;
-  const urgMult = urgency === 'high' ? 1.2 : 1.0;
+  const urgMult = urgency === 'high' ? 1.2 : urgency === 'low' ? 0.95 : 1.0;
 
-  const market_low = isDefaultAc ? 2025 : Math.round((baseLo * compMult) / 25) * 25;
-  const market_high = isDefaultAc ? 4050 : Math.round((baseHi * compMult * urgMult) / 25) * 25;
-  const fair_price = isDefaultAc
-    ? 3050
-    : Math.round((((baseLo + baseHi) / 2) * compMult * urgMult) / 25) * 25;
+  const market_low = Math.round((baseLo * compMult) / 25) * 25;
+  const market_high = Math.round((baseHi * compMult * urgMult) / 25) * 25;
+  const fair_price = Math.round((((baseLo + baseHi) / 2) * compMult * urgMult) / 25) * 25;
 
   const inspection_labor = Math.round((fair_price * 0.41) / 25) * 25;
   const consumables_parts = fair_price - inspection_labor;
@@ -855,21 +852,28 @@ app.post('/api/escrow/release', (req, res) => {
 });
 
 app.post('/api/recover', (req, res) => {
-  const { booking_id } = req.body;
+  const { booking_id, service } = req.body;
   const booking = bookingsMemory.find((b) => b.id === booking_id) || bookingsMemory[0];
 
   const oldProviderName = booking?.provider_name || 'Previous Technician';
+  const targetService = service || booking?.service || 'Electrician';
+  const pool = providersMemory.filter(
+    (p) => p.category === targetService && p.name !== oldProviderName
+  );
+  const picked = pool[0] || providersMemory.find((p) => p.category === targetService) || providersMemory[0];
+
   const replacement = {
-    id: 'prov-hamza-rep',
-    name: 'Hamza AC Pros',
-    rating: 4.9,
-    eta_mins: 23,
-    distance_km: 1.4,
-    amount: booking?.amount || 1760,
+    id: picked.id,
+    name: picked.name,
+    rating: picked.rating,
+    eta_mins: Math.max(10, picked.eta_mins),
+    distance_km: picked.distance_km,
+    amount: booking?.amount || picked.base_price,
   };
 
   if (booking) {
     booking.status = 'recovered';
+    booking.provider_id = replacement.id;
     booking.provider_name = replacement.name;
     booking.provider_rating = replacement.rating;
     booking.eta_mins = replacement.eta_mins;

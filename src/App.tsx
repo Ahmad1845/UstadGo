@@ -302,9 +302,16 @@ export function App() {
   const [customBudgetStr, setCustomBudgetStr] = useState<string>('');
 
   // Top Recommendations (BidsScreen) state
+  const [matchedProviders, setMatchedProviders] = useState<any[]>([]);
   const [liveBids, setLiveBids] = useState<any[]>([]);
   const [visibleBidsCount, setVisibleBidsCount] = useState(0);
   const [bidCountdownSec, setBidCountdownSec] = useState(120);
+  const [replacementProvider, setReplacementProvider] = useState<{
+    name: string;
+    initials: string;
+    eta_mins: number;
+    rating: number;
+  } | null>(null);
 
   // ConfirmedScreen state (with Interactive Live Route Map, Chat, Voice Call & Escrow)
   const [confirmedBooking, setConfirmedBooking] = useState<any>({
@@ -963,12 +970,11 @@ export function App() {
       likelyCause: cause,
     });
     setSelectedArea(loc);
+    setMatchedProviders(Array.isArray(apiResult?.providers) ? apiResult.providers : []);
 
-    const isDefaultAc =
-      detectedCategory === 'AC Technician' && urg === 'high' && lower.includes('thanda');
-    const low = isDefaultAc ? 2025 : apiResult?.pricing?.market_low || 1000;
-    const high = isDefaultAc ? 4050 : apiResult?.pricing?.market_high || 2800;
-    const suggested = isDefaultAc ? 3050 : apiResult?.pricing?.fair_price || 1850;
+    const low = apiResult?.pricing?.market_low || 1000;
+    const high = apiResult?.pricing?.market_high || 2800;
+    const suggested = apiResult?.pricing?.fair_price || 1850;
     const labor = apiResult?.pricing?.inspection_labor || Math.round((suggested * 0.45) / 25) * 25;
     const parts = suggested - labor;
 
@@ -1012,46 +1018,82 @@ export function App() {
 
   const handleProceedToBids = (offerAmount: number) => {
     setBidCountdownSec(120);
-    const serviceWord = intentData.serviceLabel.split(' ')[0];
+    const getInitials = (name: string) =>
+      name
+        .replace(/^Ustad\s+/i, '')
+        .split(' ')
+        .map((w) => w[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase() || 'UG';
 
-    const generatedBids = [
-      {
-        id: 'bid-hamza',
-        provider_id: 'prov-1-1',
-        provider_name: `Hamza ${serviceWord} Pros`,
-        initials: 'HA',
-        rating: 4.9,
-        completed_jobs: 318,
-        eta_mins: 16,
-        distance_km: 1.2,
-        amount: Math.min(offerAmount, 1760),
-        badge: 'Closest & Top Rated',
-      },
-      {
-        id: 'bid-ali',
-        provider_id: 'prov-1-2',
-        provider_name: `Ustad Ali ${serviceWord} Works`,
-        initials: 'UA',
-        rating: 4.8,
-        completed_jobs: 245,
-        eta_mins: 19,
-        distance_km: 1.8,
-        amount: offerAmount,
-        badge: 'Matches Your Offer',
-      },
-      {
-        id: 'bid-tariq',
-        provider_id: 'prov-1-3',
-        provider_name: `Tariq ${serviceWord} Masters`,
-        initials: 'TM',
-        rating: 4.7,
-        completed_jobs: 189,
-        eta_mins: 24,
-        distance_km: 2.5,
-        amount: offerAmount + 200,
-        badge: '30-Day Free Warranty',
-      },
+    const badges = [
+      'Closest & Top Rated',
+      'Matches Your Offer',
+      '30-Day Free Warranty',
+      'Verified Specialist',
     ];
+
+    const generatedBids =
+      matchedProviders.length > 0
+        ? matchedProviders.slice(0, 4).map((p: any, idx: number) => {
+            const bidAmount =
+              idx === 0
+                ? Math.max(pricingData.market_low, Math.round((offerAmount * 0.92) / 50) * 50)
+                : idx === 1
+                ? offerAmount
+                : Math.min(pricingData.market_high, offerAmount + idx * 150);
+            return {
+              id: `bid-${p.id}`,
+              provider_id: p.id,
+              provider_name: p.name,
+              initials: getInitials(p.name),
+              rating: p.rating,
+              completed_jobs: p.completed_jobs,
+              eta_mins: p.eta_mins,
+              distance_km: p.distance_km,
+              amount: bidAmount,
+              badge: badges[idx % badges.length],
+            };
+          })
+        : [
+            {
+              id: 'bid-1',
+              provider_id: 'prov-dyn-1',
+              provider_name: `Ustad Bilal ${intentData.category.split(' ')[0]} Pros`,
+              initials: 'UB',
+              rating: 4.9,
+              completed_jobs: 280,
+              eta_mins: 15,
+              distance_km: 1.1,
+              amount: Math.max(pricingData.market_low, Math.round((offerAmount * 0.92) / 50) * 50),
+              badge: 'Closest & Top Rated',
+            },
+            {
+              id: 'bid-2',
+              provider_id: 'prov-dyn-2',
+              provider_name: `Ustad Tariq ${intentData.category.split(' ')[0]} Works`,
+              initials: 'UT',
+              rating: 4.8,
+              completed_jobs: 215,
+              eta_mins: 20,
+              distance_km: 1.8,
+              amount: offerAmount,
+              badge: 'Matches Your Offer',
+            },
+            {
+              id: 'bid-3',
+              provider_id: 'prov-dyn-3',
+              provider_name: `Ustad Kamran ${intentData.category.split(' ')[0]} Experts`,
+              initials: 'UK',
+              rating: 4.7,
+              completed_jobs: 164,
+              eta_mins: 25,
+              distance_km: 2.4,
+              amount: Math.min(pricingData.market_high, offerAmount + 200),
+              badge: '30-Day Free Warranty',
+            },
+          ];
 
     setLiveBids(generatedBids);
     setVisibleBidsCount(1);
@@ -1213,13 +1255,56 @@ export function App() {
   // ── Step 4: Instant Replacement if Provider Cancels ───────────────────────
 
   const handleOpenRecoveryScreen = async () => {
+    const nextLocal =
+      matchedProviders.find((p: any) => p.name !== confirmedBooking.provider_name) ||
+      matchedProviders[0];
+    const getInit = (name: string) =>
+      name
+        .replace(/^Ustad\s+/i, '')
+        .split(' ')
+        .map((w: string) => w[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase() || 'UG';
+
+    if (nextLocal) {
+      setReplacementProvider({
+        name: nextLocal.name,
+        initials: getInit(nextLocal.name),
+        eta_mins: nextLocal.eta_mins,
+        rating: nextLocal.rating,
+      });
+    }
     setScreen('RECOVERY');
     try {
-      await fetch('/api/recover', {
+      const res = await fetch('/api/recover', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ booking_id: confirmedBooking.id }),
+        body: JSON.stringify({
+          booking_id: confirmedBooking.id,
+          service: intentData.category,
+        }),
       });
+      if (res.ok) {
+        const data = await res.json();
+        const rep = data.replacement_provider;
+        if (rep?.name) {
+          const initials = getInit(rep.name);
+          setReplacementProvider({
+            name: rep.name,
+            initials,
+            eta_mins: rep.eta_mins || 18,
+            rating: rep.rating || 4.9,
+          });
+          setConfirmedBooking((prev: any) => ({
+            ...prev,
+            provider_name: rep.name,
+            initials,
+            eta_mins: rep.eta_mins || prev.eta_mins,
+            distance_km: rep.distance_km || prev.distance_km,
+          }));
+        }
+      }
     } catch {
       // Offline fallback
     }
@@ -1753,12 +1838,24 @@ export function App() {
             </header>
 
             <main className="flex-1 overflow-y-auto px-4 pt-4 pb-8 space-y-3.5">
-              {/* Summary Header Row: High Urgency + Service Title + Complexity */}
+              {/* Summary Header Row: Dynamic Urgency + Service Title + Complexity */}
               <div className="flex items-center justify-between gap-2 px-0.5">
                 <div className="flex items-center gap-2.5">
-                  <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#FFF6D6] border border-[#EAB308] text-[#854D0E] text-xs font-extrabold">
+                  <span
+                    className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full border text-xs font-extrabold ${
+                      intentData.urgency === 'high'
+                        ? 'bg-[#FFF6D6] border-[#EAB308] text-[#854D0E]'
+                        : intentData.urgency === 'medium'
+                        ? 'bg-[#EEF1FF] border-[#C7D2FE] text-[#2F49F3]'
+                        : 'bg-[#EAFBF3] border-[#A7F0BA] text-[#05A66B]'
+                    }`}
+                  >
                     <Zap className="w-3.5 h-3.5 fill-current" />
-                    High Urgency
+                    {intentData.urgency === 'high'
+                      ? 'High Urgency'
+                      : intentData.urgency === 'medium'
+                      ? 'Standard Urgency'
+                      : 'Flexible'}
                   </span>
                   <span className="text-[17px] font-extrabold text-[#0F172A]">
                     {intentData.serviceLabel}
@@ -1802,7 +1899,9 @@ export function App() {
                 </div>
                 <div className="text-[13px] text-[#64748B] space-y-1 pt-0.5">
                   <div>
-                    • High urgency •{' '}
+                    •{' '}
+                    {intentData.urgency.charAt(0).toUpperCase() + intentData.urgency.slice(1)}{' '}
+                    urgency •{' '}
                     {intentData.complexity.charAt(0).toUpperCase() +
                       intentData.complexity.slice(1)}{' '}
                     complexity
@@ -2747,18 +2846,18 @@ export function App() {
 
                 <div className="flex items-center gap-3 pt-2 bg-white/80 rounded-2xl p-3.5 border border-[#A7F0BA]">
                   <div className="w-12 h-12 rounded-full bg-[#EEF1FF] border-[1.5px] border-[#3B5BFF] flex items-center justify-center text-[#2F49F3] font-extrabold text-sm">
-                    HA
+                    {replacementProvider?.initials || confirmedBooking.initials}
                   </div>
                   <div>
                     <div className="text-[16px] font-extrabold text-[#0F172A]">
-                      Hamza AC Pros
+                      {replacementProvider?.name || confirmedBooking.provider_name}
                     </div>
                     <div className="flex items-center gap-1 text-xs font-bold text-[#05A66B] mt-0.5">
                       <Clock className="w-3.5 h-3.5" />
-                      <span>23 min ETA</span>
+                      <span>{replacementProvider?.eta_mins || 18} min ETA</span>
                     </div>
                     <div className="text-xs text-[#64748B] mt-0.5">
-                      ★ 4.9 rating · No extra charges
+                      ★ {replacementProvider?.rating || 4.9} rating · No extra charges
                     </div>
                   </div>
                 </div>
