@@ -904,45 +904,58 @@ export function App() {
     }
 
     const lower = textToProcess.toLowerCase();
+    const fallbackCategory = /\b(pc|computer|laptop|desktop|cpu|monitor|washing machine|fridge|microwave|oven|appliance|cooler|dispenser)\b/i.test(lower)
+      ? 'Appliance Repair'
+      : /\b(fan|pankha|ups|wiring|breaker|switch|socket|light|bulb|electric|bijli)\b/i.test(lower)
+      ? 'Electrician'
+      : /\b(pani|motor|pipe|leak|plumber|toti|tap|sink|washroom|drain)\b/i.test(lower)
+      ? 'Plumber'
+      : /\b(geyser|heater|thermostat|pilot)\b/i.test(lower)
+      ? 'Geyser Technician'
+      : /\b(carpenter|wood|furniture|door|lock|darwaza)\b/i.test(lower)
+      ? 'Carpenter'
+      : /\b(paint|rang|wall|damp)\b/i.test(lower)
+      ? 'Painter'
+      : /\b(clean|safai|sofa|carpet)\b/i.test(lower)
+      ? 'Home Cleaning'
+      : 'AC Technician';
+
+    const detectedCategory = apiResult?.intent?.service || fallbackCategory;
     const detectedServiceLabel =
       apiResult?.intent?.service_label ||
-      (apiResult?.intent?.service === 'Plumber'
+      (detectedCategory === 'Plumber'
         ? 'Plumbing repair'
-        : apiResult?.intent?.service === 'Electrician'
+        : detectedCategory === 'Electrician'
         ? 'Electrical repair'
-        : apiResult?.intent?.service === 'Appliance Repair'
+        : detectedCategory === 'Appliance Repair'
         ? 'Appliance repair'
-        : apiResult?.intent?.service === 'Geyser Technician'
+        : detectedCategory === 'Geyser Technician'
         ? 'Geyser repair'
-        : apiResult?.intent?.service === 'Carpenter'
+        : detectedCategory === 'Carpenter'
         ? 'Carpentry repair'
-        : apiResult?.intent?.service === 'Home Cleaning'
+        : detectedCategory === 'Home Cleaning'
         ? 'Home cleaning'
-        : apiResult?.intent?.service === 'Painter'
+        : detectedCategory === 'Painter'
         ? 'Wall painting'
-        : /(pani|motor|pipe|leak|plumber)/i.test(lower)
-        ? 'Plumbing repair'
-        : /(ups|wiring|breaker|electric|bijli)/i.test(lower)
-        ? 'Electrical repair'
         : 'AC repair');
 
     const loc = apiResult?.intent?.location || selectedArea;
-    const urg: 'low' | 'medium' | 'high' = apiResult?.intent?.urgency || 'high';
+    const urg: 'low' | 'medium' | 'high' = apiResult?.intent?.urgency || 'medium';
     const comp: 'basic' | 'intermediate' | 'complex' =
       apiResult?.intent?.complexity || 'intermediate';
 
     const diagSummary =
       attachedPhoto?.summary ||
       apiResult?.intent?.diagnosis_summary ||
-      `Split ${detectedServiceLabel} performance check — requires pressure, seal & electrical inspection.`;
+      `${detectedServiceLabel} inspection — technician will diagnose fault and check components on site.`;
     const cause =
       attachedPhoto?.cause ||
       apiResult?.intent?.likely_cause ||
-      'Refrigerant pressure drop, capacitor wear, or connection fault';
+      'Component wear, loose connection, or power/seal fault';
 
     setIntentData({
       serviceLabel: detectedServiceLabel,
-      category: apiResult?.intent?.service || 'AC Technician',
+      category: detectedCategory,
       location: loc,
       urgency: urg,
       complexity: comp,
@@ -951,11 +964,12 @@ export function App() {
     });
     setSelectedArea(loc);
 
-    const isDefaultAc = detectedServiceLabel.toLowerCase().includes('ac') && urg === 'high';
-    const low = isDefaultAc ? 2025 : apiResult?.pricing?.market_low || 1500;
-    const high = isDefaultAc ? 4050 : apiResult?.pricing?.market_high || 3500;
-    const suggested = isDefaultAc ? 3050 : apiResult?.pricing?.fair_price || 2500;
-    const labor = apiResult?.pricing?.inspection_labor || Math.round((suggested * 0.41) / 25) * 25;
+    const isDefaultAc =
+      detectedCategory === 'AC Technician' && urg === 'high' && lower.includes('thanda');
+    const low = isDefaultAc ? 2025 : apiResult?.pricing?.market_low || 1000;
+    const high = isDefaultAc ? 4050 : apiResult?.pricing?.market_high || 2800;
+    const suggested = isDefaultAc ? 3050 : apiResult?.pricing?.fair_price || 1850;
+    const labor = apiResult?.pricing?.inspection_labor || Math.round((suggested * 0.45) / 25) * 25;
     const parts = suggested - labor;
 
     setPricingData({

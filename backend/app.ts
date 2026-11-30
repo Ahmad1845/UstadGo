@@ -258,56 +258,86 @@ function parseIntentHeuristic(
 ) {
   const combined = `${text} ${photoLabel || ''}`.toLowerCase();
 
-  let service = 'AC Technician';
-  let service_label = 'AC repair';
+  let service = 'Electrician';
+  let service_label = 'General repair';
   let diagnosis_summary =
-    'Split AC cooling performance drop — requires refrigerant pressure & capacitor check.';
-  let likely_cause = 'Low R410A gas pressure or weak compressor start capacitor';
+    'General household inspection & troubleshooting — technician will diagnose fault on site.';
+  let likely_cause = 'Component wear, loose connection, or power supply fault';
 
-  if (/(washing machine|fridge|refrigerator|microwave|oven|appliance|cooler|dispenser|spin)/i.test(combined)) {
+  if (/\b(pc|computer|laptop|desktop|cpu|monitor|printer|tv|led|lcd|washing machine|fridge|refrigerator|deep freezer|microwave|oven|appliance|air cooler|dispenser|spin|iron|juicer|blender)\b/i.test(combined)) {
     service = 'Appliance Repair';
-    service_label = 'Appliance repair';
-    diagnosis_summary =
-      'Home appliance drive/cooling fault — requires motor belt & control board check.';
-    likely_cause = 'Worn drum belt, drain pump blockage, or relay fault';
-  } else if (/(ac|air condition|cooling|compressor|inverter|split|gas|e4|thanda)/i.test(combined)) {
+    service_label = /\b(pc|computer|laptop|desktop|cpu|monitor|printer)\b/i.test(combined)
+      ? 'PC & Electronics repair'
+      : 'Appliance repair';
+    diagnosis_summary = /\b(pc|computer|laptop|desktop|cpu|monitor|printer)\b/i.test(combined)
+      ? 'PC / electronics hardware or power supply fault — requires PSU, RAM/board & thermal inspection.'
+      : 'Home appliance drive/cooling fault — requires motor belt & control board check.';
+    likely_cause = /\b(pc|computer|laptop|desktop|cpu|monitor|printer)\b/i.test(combined)
+      ? 'Faulty power supply (PSU), loose RAM/GPU seating, or motherboard capacitor issue'
+      : 'Worn drum belt, drain pump blockage, or relay fault';
+  } else if (/\b(ceiling fan|pedestal fan|exhaust fan|fan|pankha|electric|electrician|bijli|wiring|ups|short circuit|breaker|mcb|switch|switchboard|socket|light|bulb|tube ?light|spark|phase)\b/i.test(combined)) {
+    service = 'Electrician';
+    service_label = /\b(ceiling fan|pedestal fan|exhaust fan|fan|pankha)\b/i.test(combined)
+      ? 'Ceiling fan & Electrical repair'
+      : 'Electrical repair';
+    diagnosis_summary = /\b(ceiling fan|pedestal fan|exhaust fan|fan|pankha)\b/i.test(combined)
+      ? 'Ceiling fan / motor winding & capacitor fault — requires 2.5uF capacitor, dimmer & bearing check.'
+      : 'Load trip / short circuit protection triggered — requires phase load & MCB breaker testing.';
+    likely_cause = /\b(ceiling fan|pedestal fan|exhaust fan|fan|pankha)\b/i.test(combined)
+      ? 'Weak fan capacitor, faulty speed dimmer/regulator, or worn stator bearing'
+      : 'Overloaded MCB breaker or charred neutral terminal wire';
+  } else if (/\b(ac|air condition|air conditioner|cooling|compressor|inverter ac|split ac|r410a|r22|gas refill|e4|thanda)\b/i.test(combined)) {
     service = 'AC Technician';
     service_label = 'AC repair';
     diagnosis_summary =
       'Split AC cooling drop / sensor fault — requires R410A gas pressure & indoor coil thermistor check.';
     likely_cause = 'Low refrigerant pressure, clogged evaporator coil, or capacitor wear';
-  } else if (/(plumber|pani|pipe|leak|motor|toti|tap|sink|washroom|drain|flush)/i.test(combined)) {
+  } else if (/\b(plumber|plumbing|pani|pipe|leak|leakage|water motor|toti|tap|sink|washroom|drain|flush|tank)\b/i.test(combined)) {
     service = 'Plumber';
     service_label = 'Plumbing repair';
     diagnosis_summary =
       'Water pressure / pipe seal leakage — requires mechanical seal & union joint replacement.';
     likely_cause = 'Worn water motor mechanical seal or cracked PVC union joint';
-  } else if (/(electric|bijli|wiring|ups|short circuit|breaker|switch|fan|light|spark)/i.test(combined)) {
-    service = 'Electrician';
-    service_label = 'Electrical repair';
-    diagnosis_summary =
-      'Load trip / short circuit protection triggered — requires phase load & MCB breaker testing.';
-    likely_cause = 'Overloaded MCB breaker or charred neutral terminal wire';
-  } else if (/(clean|safai|maid|sofa|carpet|deep clean)/i.test(combined)) {
-    service = 'Home Cleaning';
-    service_label = 'Home cleaning';
-    diagnosis_summary = 'Full residential deep sanitization & upholstery shampoo extraction.';
-    likely_cause = 'Deep fabric dust accumulation & surface staining';
-  } else if (/(carpenter|wood|furniture|door|lock|almari|cabinet|darwaza)/i.test(combined)) {
-    service = 'Carpenter';
-    service_label = 'Carpentry repair';
-    diagnosis_summary = 'Door lock cylinder & hinge alignment calibration.';
-    likely_cause = 'Misaligned mortise latch or worn lock cylinder pins';
-  } else if (/(paint|rang|wall|distemper|polish|damp)/i.test(combined)) {
-    service = 'Painter';
-    service_label = 'Wall painting';
-    diagnosis_summary = 'Wall dampness seal coat, primer application & acrylic finish.';
-    likely_cause = 'Moisture seepage & peeling emulsion layer';
-  } else if (/(geyser|water heater|thermostat|pilot)/i.test(combined)) {
+  } else if (/\b(geyser|water heater|thermostat|pilot|heater)\b/i.test(combined)) {
     service = 'Geyser Technician';
     service_label = 'Geyser repair';
     diagnosis_summary = 'Pilot burner ignition & thermostat safety valve servicing.';
     likely_cause = 'Carbon buildup on pilot orifice or worn thermocouple sensor';
+  } else if (/\b(clean|cleaning|safai|maid|sofa|carpet|deep clean)\b/i.test(combined)) {
+    service = 'Home Cleaning';
+    service_label = 'Home cleaning';
+    diagnosis_summary = 'Full residential deep sanitization & upholstery shampoo extraction.';
+    likely_cause = 'Deep fabric dust accumulation & surface staining';
+  } else if (/\b(carpenter|carpentry|wood|furniture|door|lock|almari|cabinet|darwaza)\b/i.test(combined)) {
+    service = 'Carpenter';
+    service_label = 'Carpentry repair';
+    diagnosis_summary = 'Door lock cylinder & hinge alignment calibration.';
+    likely_cause = 'Misaligned mortise latch or worn lock cylinder pins';
+  } else if (/\b(paint|painting|rang|wall|distemper|polish|damp|dampness)\b/i.test(combined)) {
+    service = 'Painter';
+    service_label = 'Wall painting';
+    diagnosis_summary = 'Wall dampness seal coat, primer application & acrylic finish.';
+    likely_cause = 'Moisture seepage & peeling emulsion layer';
+  } else if (/\b(pest|termite|deemak|cockroach|fumigation|spray|bug)\b/i.test(combined)) {
+    service = 'Pest Control';
+    service_label = 'Pest control';
+    diagnosis_summary = 'Targeted gel baiting & perimeter anti-termite/insect spray treatment.';
+    likely_cause = 'Moisture-attracted termite or household insect nesting';
+  } else if (/\b(car wash|car|gadi|detailing|interior wash)\b/i.test(combined)) {
+    service = 'Car Wash';
+    service_label = 'Doorstep car wash';
+    diagnosis_summary = 'Foam exterior wash, vacuum interior & dashboard conditioning at your doorstep.';
+    likely_cause = 'Dust buildup & exterior grime';
+  } else if (/\b(garden|gardener|mali|lawn|grass|plant|tree|pauday)\b/i.test(combined)) {
+    service = 'Gardener';
+    service_label = 'Lawn & garden care';
+    diagnosis_summary = 'Lawn mowing, hedge trimming, weeding & seasonal soil fertilization.';
+    likely_cause = 'Overgrown turf & seasonal pruning required';
+  } else if (/\b(cctv|camera|security|guard|dvr|nvr)\b/i.test(combined)) {
+    service = 'Security';
+    service_label = 'CCTV & Security';
+    diagnosis_summary = 'CCTV camera feed, power adapter & DVR/NVR storage diagnostics.';
+    likely_cause = 'Faulty 12V DC power adapter, BNC connector, or hard drive issue';
   }
 
   if (photoLabel) {
@@ -328,16 +358,16 @@ function parseIntentHeuristic(
   }
 
   const urgency: 'low' | 'medium' | 'high' =
-    /(urgent|urgently|foran|jaldi|abhi|emergency|spark|aag|flood|garmi|leak)/i.test(combined)
+    /\b(urgent|urgently|foran|jaldi|abhi|emergency|spark|aag|flood|garmi|leak|short circuit)\b/i.test(combined)
       ? 'high'
-      : /(kal|later|weekend|normal)/i.test(combined)
+      : /\b(kal|later|weekend|normal|aaram)\b/i.test(combined)
       ? 'low'
-      : 'high';
+      : 'medium';
 
   const complexity: 'basic' | 'intermediate' | 'complex' =
-    /(compressor|pcb|rewiring|welding|overhaul|installation|motor|deep|termite|cctv)/i.test(combined)
+    /\b(compressor|pcb|motherboard|rewiring|welding|overhaul|installation|motor|deep|termite|cctv)\b/i.test(combined)
       ? 'complex'
-      : /(clean|filter|tap|lock|wash|mowing)/i.test(combined)
+      : /\b(clean|filter|tap|lock|wash|mowing|fan|pankha|capacitor|switch|bulb)\b/i.test(combined)
       ? 'basic'
       : 'intermediate';
 
