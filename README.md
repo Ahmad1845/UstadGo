@@ -1,9 +1,16 @@
 # UstadGo — Next-Generation Consumer Home Services Facilitator (Web & PWA)
 
-**GDG on Campus COMSATS Lahore — Problem to Product Hackathon 2026**  
-**Theme 04:** Business & Financial Inclusion
-
 UstadGo transforms informal neighborhood home repairs across Pakistani cities (Islamabad & Lahore sectors such as **G-13, F-10, F-7, DHA, Johar Town, Gulberg, Wapda Town**) into a transparent, friction-free consumer experience. Anyone can describe or show a household problem in **Roman Urdu, Urdu, or English**, receive an instant fair-price breakdown with minimum-wage protection, compare live technician (*Ustad*) bids, track their technician on an interactive street-level route map, chat or call directly, and hold payment safely in escrow until the job is verified complete.
+
+### Hackathon Context & Alignment
+
+| Field | Details |
+|---|---|
+| **Event** | **Problem to Product — Hackathon 2026** |
+| **Organizer** | **Google Developer Groups on Campus (GDG on Campus) — COMSATS Lahore** |
+| **Format & Window** | 100% Virtual · 48-Hour Build (`26 Nov, 8:00 AM – 28 Nov, 8:00 AM PKT, 2026`) |
+| **Selected Theme** | **Theme 04: Business & Financial Inclusion** (Local commerce, fair-wage pricing estimators & protected micro-payments) |
+| **Core MVP Focus** | One complete, crash-free consumer journey (`Request → Fair Price → Live Bids → Live Tracking, Chat, Call & Escrow → 1-Tap Recovery`) with **zero login required** for judges |
 
 ---
 
