@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Bell,
-  Camera,
   Check,
   ChevronDown,
   ChevronRight,
@@ -14,7 +13,6 @@ import {
   Flame,
   Hammer,
   Home,
-  Image as ImageIcon,
   LayoutGrid,
   Lock,
   MapPin,
@@ -51,33 +49,6 @@ type ScreenState =
   | 'SERVICES'
   | 'REQUESTS'
   | 'ACCOUNT';
-
-const PHOTO_DIAGNOSIS_PRESETS = [
-  {
-    id: 'ac-e4',
-    label: 'AC Error E4 / Ice on Coil',
-    prompt: 'AC Bilkul thanda nahi kar raha aur display par E4 error aa raha hai, urgent chahiye',
-    cause: 'Low R410A refrigerant pressure or indoor evaporator coil thermistor fault',
-    summary:
-      'Photo Verified (AC Error E4): Split AC cooling drop — requires gas pressure refill & sensor check.',
-  },
-  {
-    id: 'motor-leak',
-    label: 'Water Motor Pipe Leak',
-    prompt: 'Pani ki motor ke joint se tez leak ho raha hai, urgent plumber chahiye',
-    cause: 'Worn mechanical shaft seal & cracked PVC discharge union',
-    summary:
-      'Photo Verified (Water Motor Leak): Pump seal leakage — requires mechanical seal & union replacement.',
-  },
-  {
-    id: 'breaker-trip',
-    label: 'Burnt MCB Breaker Switch',
-    prompt: 'Main distribution board ka breaker spark kar ke trip ho raha hai, urgent electrician chahiye',
-    cause: 'Overloaded 32A MCB breaker & loose neutral busbar terminal',
-    summary:
-      'Photo Verified (MCB Breaker Box): Load trip hazard — requires 32A breaker replacement & terminal tightening.',
-  },
-];
 
 const VOICE_PRESETS = [
   {
@@ -255,15 +226,6 @@ export function App() {
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const speechTranscriptRef = useRef<string>('');
-  const [attachedPhoto, setAttachedPhoto] = useState<{
-    label: string;
-    base64?: string;
-    mimeType?: string;
-    summary?: string;
-    cause?: string;
-  } | null>(null);
-  const [showPhotoPicker, setShowPhotoPicker] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Extracted Request Details & Fair Price state
   const [intentData, setIntentData] = useState<{
@@ -484,24 +446,45 @@ export function App() {
       setCallSeconds((s) => s + 1);
     }, 1000);
 
-    const speakUrduNatural = (urduText: string) => {
+    const speakUrduNatural = async (urduText: string, romanFallback: string) => {
       if (cancelled || !isSpeakerOn) return;
       if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-      const voices = window.speechSynthesis.getVoices();
-      const preferred =
+
+      let voices = window.speechSynthesis.getVoices();
+      if (voices.length === 0) {
+        voices = await new Promise<SpeechSynthesisVoice[]>((resolve) => {
+          const done = () => resolve(window.speechSynthesis.getVoices());
+          window.speechSynthesis.addEventListener('voiceschanged', done, { once: true });
+          setTimeout(done, 400);
+        });
+      }
+      if (cancelled || !isSpeakerOn) return;
+
+      const maleUrduOrHindi =
         voices.find((v) => /asad/i.test(v.name)) ||
         voices.find((v) => v.lang.toLowerCase().startsWith('ur') && !/uzma|female|gul/i.test(v.name)) ||
-        voices.find((v) => v.lang.toLowerCase() === 'hi-in' && /madhur|male|hemant/i.test(v.name));
+        voices.find((v) => v.lang.toLowerCase() === 'hi-in' && /madhur|male|hemant/i.test(v.name)) ||
+        voices.find((v) => v.lang.toLowerCase().startsWith('ur')) ||
+        voices.find((v) => v.lang.toLowerCase() === 'hi-in');
 
-      if (!preferred) return; // Never use robotic or female fallback voices for a male Ustad
+      const southAsianEn =
+        voices.find((v) => /en-(in|pk)/i.test(v.lang) && /ravi|prabhat|male/i.test(v.name)) ||
+        voices.find((v) => /en-(in|pk)/i.test(v.lang));
+
+      const chosenVoice = maleUrduOrHindi || southAsianEn;
+      const textToSpeak = maleUrduOrHindi ? urduText : romanFallback;
 
       try {
         window.speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(urduText);
-        utterance.voice = preferred;
-        utterance.lang = preferred.lang;
-        utterance.rate = 0.95;
-        utterance.pitch = 0.88;
+        const utterance = new SpeechSynthesisUtterance(textToSpeak);
+        if (chosenVoice) {
+          utterance.voice = chosenVoice;
+          utterance.lang = chosenVoice.lang;
+        } else {
+          utterance.lang = 'en-IN';
+        }
+        utterance.rate = 0.94;
+        utterance.pitch = 0.84;
         window.speechSynthesis.speak(utterance);
       } catch {}
     };
@@ -509,6 +492,11 @@ export function App() {
     const connectTimer = setTimeout(async () => {
       if (cancelled) return;
       setCallStatus('connected');
+
+      const fallbackRoman =
+        liveEtaMinutes === 0
+          ? `Assalam-o-Alaikum bhaijaan! Main ${confirmedBooking.provider_name} bol raha hoon. Gate ke bahar pohanch gaya hoon.`
+          : `Assalam-o-Alaikum bhaijaan! Main ${confirmedBooking.provider_name} bol raha hoon. ${confirmedBooking.location} Markaz cross kar raha hoon, ${liveEtaMinutes} min mein gate par hoon.`;
 
       try {
         const res = await fetch('/api/ustad-voice', {
@@ -530,19 +518,20 @@ export function App() {
             );
             callAudioRef.current = audio;
             await audio.play().catch(() => {
-              if (data.urdu_text) speakUrduNatural(data.urdu_text);
+              if (data.urdu_text) speakUrduNatural(data.urdu_text, data.roman_text || fallbackRoman);
             });
             return;
           }
           if (data.urdu_text) {
-            speakUrduNatural(data.urdu_text);
+            await speakUrduNatural(data.urdu_text, data.roman_text || fallbackRoman);
             return;
           }
         }
       } catch {}
 
-      speakUrduNatural(
-        `السلام علیکم بھائی جان! میں ${confirmedBooking.provider_name} بول ریا آں۔ بس ${confirmedBooking.location} مارکیٹ کراس کر کے مین روڈ تے آ گیا واں، انشاءاللہ کجھ منٹاں وچ گیٹ تے پہنچ ریا آں۔`
+      await speakUrduNatural(
+        `السلام علیکم بھائی جان! میں ${confirmedBooking.provider_name} بول ریا آں۔ بس ${confirmedBooking.location} مارکیٹ کراس کر کے مین روڈ تے آ گیا واں، انشاءاللہ کجھ منٹاں وچ گیٹ تے پہنچ ریا آں۔`,
+        fallbackRoman
       );
     }, 1000);
 
@@ -858,26 +847,6 @@ export function App() {
     }
   };
 
-  // ── Photo Upload Handler ──────────────────────────────────────────────────
-
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const base64 = String(reader.result || '');
-      setAttachedPhoto({
-        label: file.name.replace(/\.[^/.]+$/, ''),
-        base64,
-        mimeType: file.type || 'image/png',
-        summary: `Photo Verified (${file.name}): Visual symptom analyzed for accurate parts & labor estimate.`,
-        cause: 'Component wear verified from uploaded household photo',
-      });
-      setShowPhotoPicker(false);
-    };
-    reader.readAsDataURL(file);
-  };
-
   // ── Step 1: Submit Request on Home Screen -> Fair Price Estimate ──────────
 
   const handleStartRequest = async (overridePrompt?: string) => {
@@ -896,9 +865,6 @@ export function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           text: textToProcess,
-          photo_label: attachedPhoto?.label,
-          photo_base64: attachedPhoto?.base64,
-          photo_mime_type: attachedPhoto?.mimeType,
           voice_used: voiceUsed,
           location: selectedArea,
         }),
@@ -952,11 +918,9 @@ export function App() {
       apiResult?.intent?.complexity || 'intermediate';
 
     const diagSummary =
-      attachedPhoto?.summary ||
       apiResult?.intent?.diagnosis_summary ||
       `${detectedServiceLabel} inspection — technician will diagnose fault and check components on site.`;
     const cause =
-      attachedPhoto?.cause ||
       apiResult?.intent?.likely_cause ||
       'Component wear, loose connection, or power/seal fault';
 
@@ -1503,11 +1467,11 @@ export function App() {
                   What do you need done?
                 </h1>
                 <p className="text-[14px] text-[#8E95A5] mt-1.5 leading-snug">
-                  Roman Urdu, Urdu, or English — type, speak, or snap a photo
+                  Roman Urdu, Urdu, or English — type or speak your issue
                 </p>
               </div>
 
-              {/* Elevated White Input Card with Voice Note, Photo Upload & Circular Blue Send Button */}
+              {/* Elevated White Input Card with Voice Note & Circular Blue Send Button */}
               <div className="rounded-[20px] bg-white border border-slate-200/90 shadow-[0_4px_16px_rgba(15,23,42,0.06)] p-4 space-y-3">
                 <textarea
                   rows={3}
@@ -1522,33 +1486,6 @@ export function App() {
                   placeholder={`e.g. AC bilkul thanda nahi kar raha, ${selectedArea} mein urgent chahiye`}
                   className="w-full resize-none bg-transparent text-[16px] text-[#0F172A] placeholder-[#94A3B8] font-medium leading-relaxed focus:outline-none"
                 />
-
-                {/* Attached Photo Symptom Preview Badge */}
-                {attachedPhoto && (
-                  <div className="rounded-[14px] bg-[#EEF1FF] border border-[#C7D2FE] px-3 py-2.5 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-8 h-8 rounded-lg bg-[#2F49F3] text-white flex items-center justify-center shrink-0">
-                        <Camera className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-xs font-extrabold text-[#1E40AF] truncate">
-                          Symptom Photo: {attachedPhoto.label}
-                        </div>
-                        <div className="text-[11px] text-[#475569] truncate">
-                          Ready for instant parts & labor diagnosis
-                        </div>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setAttachedPhoto(null)}
-                      className="p-1 text-[#64748B] hover:text-[#0F172A] cursor-pointer"
-                      aria-label="Remove attached photo"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                )}
 
                 {/* Interactive Voice Recording & Transcribing Panel */}
                 {(isRecordingVoice || isTranscribingVoice || voiceError) && (
@@ -1638,69 +1575,7 @@ export function App() {
                   </div>
                 )}
 
-                {/* Interactive Symptom Photo Preset Picker */}
-                {showPhotoPicker && (
-                  <div className="rounded-[14px] bg-[#F8FAFC] border border-slate-200 p-3 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-extrabold text-[#0F172A]">
-                        Attach Symptom Photo for Diagnosis
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setShowPhotoPicker(false)}
-                        className="text-[#64748B] hover:text-[#0F172A] cursor-pointer"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/*"
-                      onChange={handleFileUpload}
-                      className="hidden"
-                    />
-
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="w-full py-2.5 px-3 rounded-xl bg-[#EEF1FF] border border-[#C7D2FE] text-[#2F49F3] text-xs font-extrabold flex items-center justify-center gap-2 hover:bg-[#E0E7FF] transition cursor-pointer"
-                    >
-                      <ImageIcon className="w-4 h-4" />
-                      <span>Upload Photo from Device / Camera</span>
-                    </button>
-
-                    <div className="text-[11px] font-semibold text-[#64748B]">
-                      Or test with a household issue snapshot:
-                    </div>
-                    <div className="grid grid-cols-1 gap-1.5">
-                      {PHOTO_DIAGNOSIS_PRESETS.map((preset) => (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          onClick={() => {
-                            setAttachedPhoto({
-                              label: preset.label,
-                              summary: preset.summary,
-                              cause: preset.cause,
-                            });
-                            if (!inputText.trim()) {
-                              setInputText(preset.prompt);
-                            }
-                            setShowPhotoPicker(false);
-                          }}
-                          className="text-left px-3 py-2 rounded-xl bg-white border border-slate-200 hover:border-[#2F49F3] text-xs font-bold text-[#0F172A] flex items-center justify-between transition cursor-pointer"
-                        >
-                          <span>📸 {preset.label}</span>
-                          <span className="text-[11px] text-[#2F49F3] font-extrabold">Attach</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Bottom Action Row inside Input Card: Voice Mic, Photo Camera, Quick Chips & Blue Send */}
+                {/* Bottom Action Row inside Input Card: Voice Mic, Quick Chips & Blue Send */}
                 <div className="flex items-center justify-between pt-3 border-t border-slate-100 gap-2">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <button
@@ -1715,20 +1590,6 @@ export function App() {
                     >
                       <Mic className="w-3.5 h-3.5 text-[#2F49F3]" />
                       <span>Voice</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setShowPhotoPicker((v) => !v)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-bold transition cursor-pointer ${
-                        attachedPhoto
-                          ? 'bg-[#EEF1FF] text-[#2F49F3] border border-[#C7D2FE]'
-                          : 'bg-[#F1F5F9] hover:bg-slate-200 text-[#334155]'
-                      }`}
-                      title="Attach photo for visual diagnosis"
-                    >
-                      <Camera className="w-3.5 h-3.5 text-[#2F49F3]" />
-                      <span>Photo</span>
                     </button>
 
                     <button
@@ -1873,11 +1734,7 @@ export function App() {
                     INSTANT ISSUE DIAGNOSIS
                   </span>
                   <span className="text-[11px] font-semibold text-[#05A66B]">
-                    {attachedPhoto
-                      ? 'Photo + Text Verified'
-                      : voiceUsed
-                      ? 'Voice Note Verified'
-                      : 'Symptom Verified'}
+                    {voiceUsed ? 'Voice Note Verified' : 'Symptom Verified'}
                   </span>
                 </div>
                 <div className="text-[13.5px] font-bold text-[#0F172A] leading-snug">
@@ -2800,7 +2657,6 @@ export function App() {
                 type="button"
                 onClick={() => {
                   setInputText('');
-                  setAttachedPhoto(null);
                   setVoiceUsed(false);
                   setScreen('HOME');
                 }}

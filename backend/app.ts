@@ -435,39 +435,48 @@ async function analyzeMultimodalRequest(payload: {
       }. Default neighborhood sector if unspecified: ${payload.location || 'G-13'}.`,
     });
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: { parts },
-      config: {
-        systemInstruction: `You are UstadGo's consumer diagnostic engine.
+    let response: any = null;
+    for (const model of ['gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-4-hydrogen']) {
+      try {
+        response = await ai.models.generateContent({
+          model,
+          contents: { parts },
+          config: {
+            systemInstruction: `You are UstadGo's consumer diagnostic engine.
 Classify the request into EXACTLY one of these categories: ${validCategories.join(', ')}.
-Provide a concise, reassuring 1-sentence consumer-friendly diagnosis_summary and a short likely_cause (e.g., "Low R410A refrigerant pressure or weak start capacitor").
+Provide a concise, reassuring 1-sentence consumer-friendly diagnosis_summary and a short likely_cause (e.g., "Weak fan capacitor or faulty dimmer").
 Normalize location sectors like G13 -> G-13, F10 -> F-10, DHA, Johar Town, Gulberg.
 Classify urgency as "low", "medium", or "high", and complexity as "basic", "intermediate", or "complex".`,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            service: { type: Type.STRING },
-            service_label: { type: Type.STRING },
-            location: { type: Type.STRING },
-            urgency: { type: Type.STRING },
-            complexity: { type: Type.STRING },
-            diagnosis_summary: { type: Type.STRING },
-            likely_cause: { type: Type.STRING },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                service: { type: Type.STRING },
+                service_label: { type: Type.STRING },
+                location: { type: Type.STRING },
+                urgency: { type: Type.STRING },
+                complexity: { type: Type.STRING },
+                diagnosis_summary: { type: Type.STRING },
+                likely_cause: { type: Type.STRING },
+              },
+              required: [
+                'service',
+                'service_label',
+                'location',
+                'urgency',
+                'complexity',
+                'diagnosis_summary',
+                'likely_cause',
+              ],
+            },
           },
-          required: [
-            'service',
-            'service_label',
-            'location',
-            'urgency',
-            'complexity',
-            'diagnosis_summary',
-            'likely_cause',
-          ],
-        },
-      },
-    });
+        });
+        if (response?.text) break;
+      } catch {
+        // Try next available model
+      }
+    }
+    if (!response?.text) return baseIntent;
 
     const parsed = JSON.parse((response.text ?? '{}').trim());
     const service = validCategories.includes(parsed.service)
@@ -602,28 +611,39 @@ app.post('/api/voice-transcribe', async (req, res) => {
       httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
     });
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: [
-        {
-          role: 'user',
-          parts: [
+    let lastErr: any = null;
+    for (const model of ['gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-4-hydrogen']) {
+      try {
+        const response = await ai.models.generateContent({
+          model,
+          contents: [
             {
-              inlineData: {
-                data: cleanBase64,
-                mimeType: mime_type || 'audio/webm',
-              },
-            },
-            {
-              text: 'Transcribe this household repair voice note accurately. If the speaker speaks Urdu or Roman Urdu, transcribe it in clean Roman Urdu mixed with English technical terms (e.g. AC, UPS, motor, pipe, breaker, G-13). Output ONLY the transcribed text with no quotes or extra commentary.',
+              role: 'user',
+              parts: [
+                {
+                  inlineData: {
+                    data: cleanBase64,
+                    mimeType: mime_type || 'audio/wav',
+                  },
+                },
+                {
+                  text: 'Transcribe this household repair voice note accurately. If the speaker speaks Urdu or Roman Urdu, transcribe it in clean Roman Urdu mixed with English technical terms (e.g. AC, UPS, motor, pipe, breaker, fan, PC, G-13). Output ONLY the transcribed text with no quotes or extra commentary.',
+                },
+              ],
             },
           ],
-        },
-      ],
-    });
+        });
 
-    const transcript = (response.text ?? '').trim();
-    res.json({ transcript });
+        const transcript = (response.text ?? '').trim();
+        if (transcript) {
+          return res.json({ transcript });
+        }
+      } catch (e: any) {
+        lastErr = e;
+      }
+    }
+
+    throw lastErr || new Error('Voice transcription returned empty');
   } catch (err: any) {
     console.error('/api/voice-transcribe error:', err?.message || err);
     res.status(500).json({ error: err.message || 'Voice transcription failed' });
@@ -768,19 +788,32 @@ app.post('/api/ustad-chat', async (req, res) => {
         apiKey,
         httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
       });
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: `${historyText ? `Recent chat:\n${historyText}\n\n` : ''}Latest customer message: "${message}"`,
-        config: {
-          systemInstruction: `You are ${provider_name || 'Ustad Hamza'}, a polite, experienced Pakistani home service technician specializing in "${serviceName}" currently en route to the customer's home in ${locName} (ETA: ${
-            etaNum <= 0 ? 'Arrived at gate' : `${etaNum} minutes`
-          }).
+      for (const model of ['gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-4-hydrogen']) {
+        try {
+          const response = await ai.models.generateContent({
+            model,
+            contents: `${historyText ? `Recent chat:\n${historyText}\n\n` : ''}Latest customer message: "${message}"`,
+            config: {
+              systemInstruction: `You are ${provider_name || 'Ustad Hamza'}, a polite, experienced Pakistani home service technician specializing in "${serviceName}" currently en route to the customer's home in ${locName} (ETA: ${
+                etaNum <= 0 ? 'Arrived at gate' : `${etaNum} minutes`
+              }).
 ${issue_summary ? `Booked job diagnosis: ${issue_summary}` : ''}
 Reply naturally and specifically to the customer's booked service (${serviceName}) and their latest message in 1-2 short, warm sentences in natural Roman Urdu mixed with simple English. Mention relevant tools, parts, or safety steps for ${serviceName} when helpful.`,
-        },
-      });
+            },
+          });
+          const textReply = (response.text ?? '').trim();
+          if (textReply) {
+            return res.json({
+              reply: textReply,
+              provider_name: provider_name || 'Hamza AC Pros',
+            });
+          }
+        } catch {
+          // Try next model
+        }
+      }
       return res.json({
-        reply: (response.text ?? fastApiReply?.reply ?? smartFallback).trim(),
+        reply: fastApiReply?.reply || smartFallback,
         provider_name: provider_name || 'Hamza AC Pros',
       });
     } catch {

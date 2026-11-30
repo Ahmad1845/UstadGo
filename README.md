@@ -1,5 +1,7 @@
 # UstadGo — Next-Generation Consumer Home Services Facilitator (Web & PWA)
 
+> **Live App:** [https://ustad-go.vercel.app/](https://ustad-go.vercel.app/) · **GitHub:** [https://github.com/Ahmad1845/UstadGo](https://github.com/Ahmad1845/UstadGo)
+
 UstadGo transforms informal neighborhood home repairs across Pakistani cities (Islamabad & Lahore sectors such as **G-13, F-10, F-7, DHA, Johar Town, Gulberg, Wapda Town**) into a transparent, friction-free consumer experience. Anyone can describe or show a household problem in **Roman Urdu, Urdu, or English**, receive an instant fair-price breakdown with minimum-wage protection, compare live technician (*Ustad*) bids, track their technician on an interactive street-level route map, chat or call directly, and hold payment safely in escrow until the job is verified complete.
 
 ### Hackathon Context & Alignment
@@ -10,6 +12,7 @@ UstadGo transforms informal neighborhood home repairs across Pakistani cities (I
 | **Organizer** | **Google Developer Groups on Campus (GDG on Campus) — COMSATS Lahore** |
 | **Format & Window** | 100% Virtual · 48-Hour Build (`26 Nov, 8:00 AM – 28 Nov, 8:00 AM PKT, 2026`) |
 | **Selected Theme** | **Theme 04: Business & Financial Inclusion** (Local commerce, fair-wage pricing estimators & protected micro-payments) |
+| **Live Deployment** | [https://ustad-go.vercel.app/](https://ustad-go.vercel.app/) |
 | **Core MVP Focus** | One complete, crash-free consumer journey (`Request → Fair Price → Live Bids → Live Tracking, Chat, Call & Escrow → 1-Tap Recovery`) with **zero login required** for judges |
 
 ---
@@ -30,21 +33,21 @@ Finding a reliable neighborhood technician (*Ustad*) for urgent home repairs (AC
 ### 0. Animated Brand Splash (`SplashScreen`)
 - Custom animated SVG brand mark ([`public/ustadgo-splash-animated.svg`](public/ustadgo-splash-animated.svg)) with squircle pop-in, `U` stroke draw-in, golden `#FFC83D` dot drop, and smooth fade-out into the Home screen (with tap-to-skip).
 
-### 1. Multimodal Request Intake (`HOME`)
+### 1. Bilingual Request & Voice Intake (`HOME`)
 - **Bilingual Text Input:** Type naturally in Roman Urdu, Urdu, or English (e.g., *"AC Bilkul thanda nahi kar raha, G-13 mai urgent chahiye"*).
 - **Real Voice Dictation (`Voice`):**
   - Captures real microphone audio via `MediaRecorder` alongside live `SpeechRecognition` interim captions.
-  - Converts recorded audio client-side into 16-bit PCM `audio/wav` (`blobToWavBase64`) and sends it to `POST /api/voice-transcribe` (`gemini-4-hydrogen`) for accurate Urdu / Roman Urdu / English transcription, plus quick-test sample voice notes.
-- **Symptom Photo Diagnosis (`Photo`):** Upload a household photo from your device/camera or pick a quick-test diagnostic snapshot (*AC Error E4 / Ice on Coil*, *Water Motor Pipe Leak*, *Burnt MCB Breaker Switch*) analyzed by `POST /api/orchestrate`.
+  - Converts recorded audio client-side into 16-bit PCM `audio/wav` (`blobToWavBase64`) and sends it to `POST /api/voice-transcribe` (multi-model Gemini fallback: `gemini-3.6-flash` → `gemini-3.5-flash` → `gemini-4-hydrogen`) for accurate Urdu / Roman Urdu / English transcription, plus quick-test sample voice notes.
 - **Themed Sector Selector & Live Smart Check:** Custom UstadGo-themed sector dropdown (`G-13`, `F-10`, `F-7`, `DHA`, `Johar Town`, `Gulberg`, `Wapda Town`) and a 3-step live progress indicator while rates and nearby Ustads are matched.
 
 ### 2. Deep Diagnosis & Fair-Wage Guardrails (`PRICING`)
-- Displays detected service category, urgency badge, complexity level, likely root cause, and a consumer-friendly diagnosis summary.
-- **Itemized Cost Breakdown:** Splits the **AI Suggested Offer** (`Rs. 3,050`) into **Inspection & Skilled Ustad Labor** vs. **Est. Consumables / Gas / Minor Parts** inside the neighborhood Market Range (`Rs. 2,025 – 4,050`).
+- Dynamically classifies across **12 service categories** (including **PC & Electronics**, **Ceiling Fan / Pankha**, **AC Technician**, **Plumbing**, **Electrical / UPS**, **Geyser**, **Carpentry**, **Painting**, **Cleaning**, **Pest Control**, **Car Wash**, **Gardening**, **Security**) using word-boundary & Roman Urdu NLP + Gemini multimodal analysis.
+- Displays detected service category, dynamic urgency badge (`High Urgency` / `Standard Urgency` / `Flexible`), complexity level, likely root cause, and a consumer-friendly diagnosis summary.
+- **Itemized Cost Breakdown:** Splits the **AI Suggested Offer** dynamically into **Inspection & Skilled Ustad Labor** vs. **Est. Spare Parts / Materials** (or **Gas / Consumables** for AC & Geyser) inside the neighborhood Market Range.
 - **Wage-Floor Protection:** Interactive **Custom Budget** input with a real-time acceptance probability bar (`0–100%`) and a red minimum-wage guardrail that blocks exploitative below-market offers (e.g., `Try Rs. 500` vs `Try Rs. 2,500`).
 
 ### 3. Top Recommendations & Live Bids (`BIDS`)
-- Live `02:00` countdown timer with cascading verified Ustad cards showing star rating, completed neighborhood jobs, distance (`km`), live ETA, and 1-tap **Book Now**.
+- Live `02:00` countdown timer with cascading verified Ustad cards matched dynamically to the detected service category, showing star rating, completed neighborhood jobs, distance (`km`), live ETA, and 1-tap **Book Now**.
 
 ### 4. Live Route Tracking, Direct Comms & Escrow (`CONFIRMED`)
 - **Street-Following Live GPS Map:**
@@ -53,9 +56,9 @@ Finding a reliable neighborhood technician (*Ustad*) for urgent home repairs (AC
   - Real-time **Service Timeline** (`Booking Confirmed` → `Provider Dispatched` → `En Route` → `Arrived` → `Job Complete`) and a **4-digit Safety Arrival PIN**.
 - **Service-Aware Direct Quick Chat (`Quick Chat`):**
   - Bottom-sheet chat drawer with animated `"typing..."` indicator, unread message badge, and **dynamic quick-reply chips tailored to the booked service** (e.g., water valve for Plumbing, main breaker for Electrical, gas gauge for AC).
-  - Proactive automated Roman Urdu status updates as the Ustad crosses route milestones (`20%`, `55%`, `95%`), plus contextual `POST /api/ustad-chat` replies powered by `gemini-4-hydrogen`.
+  - Proactive automated Roman Urdu status updates as the Ustad crosses route milestones (`20%`, `55%`, `95%`), plus contextual `POST /api/ustad-chat` replies powered by multi-model Gemini fallback and `buildSmartUstadReply()` intent matching.
 - **Natural Lahori Urdu Voice Call (`Call <Ustad>`):**
-  - In-app call overlay with realistic Web Audio ringback tone (`Ringing...` → `Connected`), live call timer, Mute/Speaker/Switch-to-Chat controls, and `POST /api/ustad-voice` natural Lahori Urdu audio generation (with `ur-PK` / `hi-IN` natural Urdu-script speech fallback).
+  - In-app call overlay with realistic Web Audio ringback tone (`Ringing...` → `Connected`), live call timer, Mute/Speaker/Switch-to-Chat controls, and `POST /api/ustad-voice` native Gemini audio generation (with async `ur-PK` / `hi-IN` / South Asian voice fallback).
 - **Protected Payment Escrow & 30-Day Digital Warranty:**
   - Itemized charges (`Base Service Charge`, `Emergency Priority Fee`, `Platform Fee`) held in **Escrow Protection** until the customer clicks **Confirm Job Complete & Release**, unlocking a **30-Day Digital Service Warranty Certificate** modal and 5-star rating.
 
@@ -73,7 +76,7 @@ Finding a reliable neighborhood technician (*Ustad*) for urgent home repairs (AC
 
 - **Frontend & PWA:** React 19, TypeScript, Tailwind CSS v4, Lucide Icons, `vite-plugin-pwa` (Workbox Service Worker, offline indicator, installable manifest & icons).
 - **Backend & AI:**
-  - **Express + `@google/genai` (`backend/app.ts`):** Unified API router using `gemini-4-hydrogen` for multimodal diagnosis, PCM WAV voice transcription, service-aware bilingual chat, and Lahori Urdu voice synthesis.
+  - **Express + `@google/genai` (`backend/app.ts`):** Unified API router with multi-model Gemini fallback (`gemini-3.6-flash`, `gemini-3.5-flash`, `gemini-4-hydrogen`, `gemini-3.8-flash`) for multimodal diagnosis, PCM WAV voice transcription, service-aware bilingual chat, and Lahori Urdu voice synthesis.
   - **Local Full-Stack Server (`server.ts`):** Mounts Vite dev middleware (or `dist/` in production) and optionally spawns the local Python FastAPI engine (`backend/main.py` on port `8000`).
   - **Vercel Serverless Deployment (`api/index.ts` + `vercel.json`):** Exports the Express app cleanly as a Vercel Node.js Serverless Function with `/api/*` rewrites and SPA fallback.
 
@@ -123,7 +126,7 @@ Finding a reliable neighborhood technician (*Ustad*) for urgent home repairs (AC
 | Method | Endpoint | Purpose |
 |---|---|---|
 | `POST` | `/api/orchestrate` | Multimodal diagnosis (text + photo) & itemized fair-wage pricing |
-| `POST` | `/api/voice-transcribe` | Transcribes recorded PCM WAV / WebM voice notes via `gemini-4-hydrogen` |
+| `POST` | `/api/voice-transcribe` | Transcribes recorded PCM WAV / WebM voice notes via Gemini multi-model fallback |
 | `POST` | `/api/ustad-chat` | Service-aware Roman Urdu / English replies from the assigned Ustad |
 | `POST` | `/api/ustad-voice` | Generates natural Lahori Urdu audio greeting + Urdu/Roman captions |
 | `POST` | `/api/book` | Creates booking, locks escrow, and generates 4-digit arrival PIN |
@@ -163,7 +166,7 @@ npm run dev
 
 ## 6. Judge Demo Walkthrough
 
-1. **Animated Splash & Home (`HOME`):** Watch the animated UstadGo splash fade into Home. Tap **Voice** (speak in Urdu/Roman Urdu/English and click **Stop & Transcribe**, or tap a sample preset) or **Photo** (attach *AC Error E4 / Ice on Coil*), then tap the blue **Send** button.
+1. **Animated Splash & Home (`HOME`):** Watch the animated UstadGo splash fade into Home. Type any issue in Roman Urdu/English (e.g., *"ceiling fan kharab hai"*) or tap **Voice** to record/test a voice note, then tap the blue **Send** button.
 2. **Fair Price Estimate (`PRICING`):** Inspect the AI diagnosis, itemized Labor vs. Parts breakdown, and test the **Custom Budget** field (`Try Rs. 500` triggers the red wage-floor guardrail; `Try Rs. 2,500` shows the acceptance probability bar). Tap **Accept**.
 3. **Live Bids (`BIDS`):** Watch the `02:00` timer and tap **Book Now** on a verified Ustad.
 4. **Live Route, Chat, Call & Escrow (`CONFIRMED`):**
