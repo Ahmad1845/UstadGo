@@ -676,6 +676,47 @@ app.post('/api/ustad-voice', async (req, res) => {
   res.json({ audio_base64: null, mime_type: null, urdu_text: urduText, roman_text: romanText });
 });
 
+function buildSmartUstadReply(
+  message: string,
+  location: string,
+  etaMins: number,
+  serviceName: string
+): string {
+  const m = (message || '').toLowerCase();
+  const arrived = etaMins <= 0;
+
+  if (/(gate|andar|bahar|bell|darwaza|khol)/i.test(m)) {
+    return arrived
+      ? `Ji shukriya bhaijaan! Main bike park karke abhi andar aa raha hoon.`
+      : `Ji behtareen! Main bas ${etaMins} minute mein pohanch kar seedha andar aa jaunga.`;
+  }
+  if (/(der|time|kab|eta|minute|kahan|kidhar|pohanch)/i.test(m)) {
+    return arrived
+      ? `Main aapke gate ke bilkul bahar pohanch chuka hoon, bell baja raha hoon!`
+      : `Main ${location} main road cross kar raha hoon, InshaAllah bas ${etaMins} minute mein aapke gate par hoon!`;
+  }
+  if (/(pin|location|address|map|street|gali)/i.test(m)) {
+    return arrived
+      ? `Ji location mil gayi thi, main aapke ghar ke bilkul saamne khara hoon!`
+      : `Ji bilkul, aapki exact pin mil gayi hai! ${location} mein usi street ki taraf aa raha hoon (${etaMins} min).`;
+  }
+  if (/(gas|gauge|tool|saman|valve|breaker|switch|pipe|seal|wire)/i.test(m)) {
+    return `Ji aap befikar rahein, ${serviceName} ka saara zaroori saman aur testing tools mere bag mein ready hain.`;
+  }
+  if (/(paise|price|bill|rate|charges|escrow|jazzcash|easypaisa)/i.test(m)) {
+    return `Ji rate bilkul fixed aur escrow-protected hai, koi extra ya hidden charges nahi honge.`;
+  }
+  if (/(salam|assalam|hello|hi|aoa)/i.test(m)) {
+    return arrived
+      ? `Wa-Alaikum-Assalam bhaijaan! Main gate par pohanch gaya hoon, ${serviceName} ka kaam shuru karte hain.`
+      : `Wa-Alaikum-Assalam! Ji main ${location} ki taraf aa raha hoon, ${etaMins} min mein hazir hota hoon.`;
+  }
+
+  return arrived
+    ? `Ji theek hai bhaijaan! Main gate par hi hoon, abhi check karke aapko detail batata hoon.`
+    : `Ji samajh gaya! Main ${location} ki taraf nikal chuka hoon (${etaMins} min ETA), pohanch kar foran ${serviceName} check karta hoon.`;
+}
+
 app.post('/api/ustad-chat', async (req, res) => {
   try {
     const {
@@ -704,14 +745,14 @@ app.post('/api/ustad-chat', async (req, res) => {
           .join('\n')
       : '';
 
+    const etaNum = Number(eta_mins ?? 14);
+    const locName = location || 'G-13';
+    const smartFallback = buildSmartUstadReply(message, locName, etaNum, serviceName);
+
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
       return res.json({
-        reply:
-          fastApiReply?.reply ||
-          `Ji bhai, main ${location || 'G-13'} Markaz ke paas hoon aur ${serviceName} ka saara zaroori saman saath hai. InshaAllah ${
-            eta_mins || 14
-          } minute mein gate par pohanch raha hoon!`,
+        reply: fastApiReply?.reply || smartFallback,
         provider_name: provider_name || 'Hamza AC Pros',
       });
     }
@@ -725,22 +766,20 @@ app.post('/api/ustad-chat', async (req, res) => {
         model: 'gemini-4-hydrogen',
         contents: `${historyText ? `Recent chat:\n${historyText}\n\n` : ''}Latest customer message: "${message}"`,
         config: {
-          systemInstruction: `You are ${provider_name || 'Ustad Hamza'}, a polite, experienced Pakistani home service technician specializing in "${serviceName}" currently en route to the customer's home in ${
-            location || 'G-13'
-          } (ETA: ${eta_mins === 0 ? 'Arrived at gate' : `${eta_mins || 14} minutes`}).
+          systemInstruction: `You are ${provider_name || 'Ustad Hamza'}, a polite, experienced Pakistani home service technician specializing in "${serviceName}" currently en route to the customer's home in ${locName} (ETA: ${
+            etaNum <= 0 ? 'Arrived at gate' : `${etaNum} minutes`
+          }).
 ${issue_summary ? `Booked job diagnosis: ${issue_summary}` : ''}
 Reply naturally and specifically to the customer's booked service (${serviceName}) and their latest message in 1-2 short, warm sentences in natural Roman Urdu mixed with simple English. Mention relevant tools, parts, or safety steps for ${serviceName} when helpful.`,
         },
       });
       return res.json({
-        reply: (response.text ?? fastApiReply?.reply ?? '').trim(),
+        reply: (response.text ?? fastApiReply?.reply ?? smartFallback).trim(),
         provider_name: provider_name || 'Hamza AC Pros',
       });
     } catch {
       return res.json({
-        reply:
-          fastApiReply?.reply ||
-          `Ji behtareen! Main ${location || 'G-13'} ki taraf aa raha hoon, ${serviceName} ka saara zaroori saman aur tools saath hain.`,
+        reply: fastApiReply?.reply || smartFallback,
         provider_name: provider_name || 'Hamza AC Pros',
       });
     }

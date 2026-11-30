@@ -339,6 +339,7 @@ export function App() {
   const [showChatSheet, setShowChatSheet] = useState<boolean>(false);
   const [chatInput, setChatInput] = useState<string>('');
   const [isSendingChat, setIsSendingChat] = useState<boolean>(false);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
   const [chatMessages, setChatMessages] = useState<
     Array<{ id: string; sender: 'ustad' | 'customer'; text: string; time: string }>
   >([
@@ -415,6 +416,12 @@ export function App() {
       return () => clearTimeout(t);
     }
   }, [screen, visibleBidsCount, liveBids.length]);
+
+  useEffect(() => {
+    if (showChatSheet) {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [showChatSheet, chatMessages.length, isSendingChat]);
 
   // Voice call duration timer & natural Lahori Urdu voice playback
   useEffect(() => {
@@ -3255,6 +3262,7 @@ export function App() {
                     </div>
                   </div>
                 )}
+                <div ref={chatEndRef} />
               </div>
 
               {/* 1-Tap Roman Urdu Quick Reply Chips (Dynamic per Booked Service) */}
