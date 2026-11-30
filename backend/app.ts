@@ -626,51 +626,33 @@ app.post('/api/ustad-voice', async (req, res) => {
 
   const apiKey = process.env.GEMINI_API_KEY;
 
-  try {
-    if (apiKey) {
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-      });
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: `Speak this exact line out loud as a real, friendly Pakistani Lahori male technician talking casually on a phone call (warm, natural everyday Lahori Urdu accent, slight street-call warmth, zero robotic or AI announcer tone): "${urduText}"`,
-        config: {
-          responseModalities: ['AUDIO'],
-        },
-      });
-      const part = response.candidates?.[0]?.content?.parts?.find((p: any) => p?.inlineData?.data);
-      if (part?.inlineData?.data) {
-        return res.json({
-          audio_base64: part.inlineData.data,
-          mime_type: part.inlineData.mimeType || 'audio/wav',
-          urdu_text: urduText,
-          roman_text: romanText,
+  if (apiKey) {
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+    for (const model of ['gemini-4-hydrogen', 'gemini-3.8-flash']) {
+      try {
+        const response = await ai.models.generateContent({
+          model,
+          contents: `Speak this exact line out loud as a real, friendly Pakistani Lahori MALE technician talking casually on a phone call (deep, warm male Lahori Urdu accent, natural street-call cadence, NOT female and NOT robotic): "${urduText}"`,
+          config: {
+            responseModalities: ['AUDIO'],
+          },
         });
+        const part = response.candidates?.[0]?.content?.parts?.find((p: any) => p?.inlineData?.data);
+        if (part?.inlineData?.data) {
+          return res.json({
+            audio_base64: part.inlineData.data,
+            mime_type: part.inlineData.mimeType || 'audio/wav',
+            urdu_text: urduText,
+            roman_text: romanText,
+          });
+        }
+      } catch {
+        // Try next model or return text-only caption
       }
     }
-  } catch {
-    // Fall back to natural Urdu audio stream below
-  }
-
-  try {
-    const ttsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(
-      urduText
-    )}&tl=ur&client=tw-ob`;
-    const ttsRes = await fetch(ttsUrl, {
-      headers: { 'User-Agent': 'Mozilla/5.0' },
-    });
-    if (ttsRes.ok) {
-      const buf = Buffer.from(await ttsRes.arrayBuffer());
-      return res.json({
-        audio_base64: buf.toString('base64'),
-        mime_type: 'audio/mpeg',
-        urdu_text: urduText,
-        roman_text: romanText,
-      });
-    }
-  } catch {
-    // Offline fallback
   }
 
   res.json({ audio_base64: null, mime_type: null, urdu_text: urduText, roman_text: romanText });

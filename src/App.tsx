@@ -483,20 +483,18 @@ export function App() {
       const voices = window.speechSynthesis.getVoices();
       const preferred =
         voices.find((v) => /asad/i.test(v.name)) ||
-        voices.find((v) => /uzma/i.test(v.name)) ||
-        voices.find((v) => v.lang.toLowerCase().startsWith('ur')) ||
-        voices.find((v) => v.lang.toLowerCase() === 'hi-in' && /natural|google|madhur|swara/i.test(v.name)) ||
-        voices.find((v) => v.lang.toLowerCase() === 'hi-in');
+        voices.find((v) => v.lang.toLowerCase().startsWith('ur') && !/uzma|female|gul/i.test(v.name)) ||
+        voices.find((v) => v.lang.toLowerCase() === 'hi-in' && /madhur|male|hemant/i.test(v.name));
 
-      if (!preferred) return; // Never fall back to robotic English TTS for Urdu
+      if (!preferred) return; // Never use robotic or female fallback voices for a male Ustad
 
       try {
         window.speechSynthesis.cancel();
         const utterance = new SpeechSynthesisUtterance(urduText);
         utterance.voice = preferred;
         utterance.lang = preferred.lang;
-        utterance.rate = 0.96;
-        utterance.pitch = 0.94;
+        utterance.rate = 0.95;
+        utterance.pitch = 0.88;
         window.speechSynthesis.speak(utterance);
       } catch {}
     };
