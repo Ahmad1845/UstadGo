@@ -3,8 +3,11 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Bell,
   Camera,
   Check,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Compass,
   CreditCard,
@@ -25,6 +28,7 @@ import {
   RefreshCw,
   Search,
   Send,
+  Settings,
   ShieldCheck,
   Sparkles,
   Star,
@@ -47,26 +51,6 @@ type ScreenState =
   | 'SERVICES'
   | 'REQUESTS'
   | 'ACCOUNT';
-
-const BrandLinkIcon: React.FC<{ size?: number; className?: string }> = ({
-  size = 24,
-  className = '',
-}) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0 0 36 24"
-    fill="none"
-    xmlns="http://www.w3.org/2000/svg"
-    className={className}
-  >
-    <circle cx="12.5" cy="12" r="7.5" stroke="white" strokeWidth="1.8" />
-    <circle cx="23.5" cy="12" r="7.5" stroke="white" strokeWidth="1.8" />
-    <circle cx="5" cy="12" r="1.7" fill="white" />
-    <circle cx="18" cy="12" r="1.7" fill="white" />
-    <circle cx="31" cy="12" r="1.7" fill="white" />
-  </svg>
-);
 
 const PHOTO_DIAGNOSIS_PRESETS = [
   {
@@ -177,22 +161,100 @@ const SERVICE_CATALOG = [
   },
 ];
 
-const QUICK_CHAT_CHIPS = [
+const BASE_CHAT_CHIPS = [
   'Gate khula hai, andar aa jayein',
   'Kitni der mein pohanch rahe hain?',
-  'Gas cylinder aur gauge saath le aana',
   'Exact location pin bhej di hai',
 ];
 
+function getServiceChatContext(serviceType: string) {
+  const s = serviceType.toLowerCase();
+  if (s.includes('plumb') || s.includes('water') || s.includes('pipe')) {
+    return {
+      tools: 'pipe wrench, mechanical seal aur Teflon tape',
+      extraChip: 'Main water valve band kar diya hai',
+      arrivedNote: 'Main aapke gate par pohanch gaya hoon, water motor aur pipe line check kar lete hain.',
+    };
+  }
+  if (s.includes('electr') || s.includes('ups') || s.includes('breaker')) {
+    return {
+      tools: 'digital multimeter, 32A MCB breaker aur insulated toolkit',
+      extraChip: 'Main breaker abhi off rakha hai',
+      arrivedNote: 'Main gate par hoon! Safety check ke baad DB board aur wiring test karte hain.',
+    };
+  }
+  if (s.includes('appliance') || s.includes('washing') || s.includes('fridge')) {
+    return {
+      tools: 'drive belt kit, clamp meter aur relay tester',
+      extraChip: 'Appliance ka plug nikal diya hai',
+      arrivedNote: 'Main gate par pohanch gaya hoon, appliance ko check karke fault batata hoon.',
+    };
+  }
+  if (s.includes('geyser') || s.includes('heater')) {
+    return {
+      tools: 'thermostat kit, thermocouple aur gas leak detector',
+      extraChip: 'Geyser ki gas supply band hai',
+      arrivedNote: 'Main gate par hoon! Geyser ka pilot aur thermostat check kar lete hain.',
+    };
+  }
+  if (s.includes('carpent') || s.includes('furniture') || s.includes('door')) {
+    return {
+      tools: 'cordless drill, wood glue aur hinges/lock kit',
+      extraChip: 'Wood polish aur lock bhi check karna hai',
+      arrivedNote: 'Main gate par pohanch gaya hoon, door/furniture ka kaam shuru karte hain.',
+    };
+  }
+  if (s.includes('paint') || s.includes('wall')) {
+    return {
+      tools: 'putty scraper, primer, rollers aur weather-shield samples',
+      extraChip: 'Dampness wali wall check karni hai',
+      arrivedNote: 'Main gate par hoon! Deewar ki dampness aur paint shade check kar lete hain.',
+    };
+  }
+  if (s.includes('clean') || s.includes('pest') || s.includes('car') || s.includes('garden') || s.includes('security')) {
+    return {
+      tools: 'complete professional kit aur eco-safe materials',
+      extraChip: 'Kaam shuru karne ke liye ghar par available hoon',
+      arrivedNote: 'Main aapke gate par pohanch gaya hoon, kaam shuru karne ke liye ready hoon!',
+    };
+  }
+  return {
+    tools: 'R410A gas cylinder, digital pressure gauge aur capacitor kit',
+    extraChip: 'Gas cylinder aur gauge saath le aana',
+    arrivedNote: 'Main gate par pohanch gaya hoon! Indoor aur outdoor AC unit check kar lete hain.',
+  };
+}
+
 export function App() {
-  const [screen, setScreen] = useState<ScreenState>('SPLASH');
+  const [screen, setScreen] = useState<ScreenState>('HOME');
   const [selectedArea, setSelectedArea] = useState('G-13');
+  const [showAreaMenu, setShowAreaMenu] = useState(false);
+  const areaMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!showAreaMenu) return;
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (areaMenuRef.current && !areaMenuRef.current.contains(e.target as Node)) {
+        setShowAreaMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [showAreaMenu]);
 
   // Multimodal Home Screen input state
   const [inputText, setInputText] = useState('');
   const [isLoadingRequest, setIsLoadingRequest] = useState(false);
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
+  const [isTranscribingVoice, setIsTranscribingVoice] = useState(false);
+  const [voiceSeconds, setVoiceSeconds] = useState(0);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
   const [voiceUsed, setVoiceUsed] = useState(false);
+  const recognitionRef = useRef<any>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const speechTranscriptRef = useRef<string>('');
   const [attachedPhoto, setAttachedPhoto] = useState<{
     label: string;
     base64?: string;
@@ -264,7 +326,12 @@ export function App() {
   });
 
   // Live Route Tracker stage: 0 = Dispatched (16m), 1 = En Route (9m), 2 = Arrived at Gate (0m), 3 = Job Complete
-  const [routeStage, setRouteStage] = useState<number>(1);
+  const [routeStage, setRouteStage] = useState<number>(0);
+  const [routeProgress, setRouteProgress] = useState<number>(10);
+  const [autoSimulateRoute, setAutoSimulateRoute] = useState<boolean>(true);
+  const [unreadChatCount, setUnreadChatCount] = useState<number>(0);
+  const [loadingPhase, setLoadingPhase] = useState<number>(0);
+  const announcedMilestonesRef = useRef<Set<string>>(new Set());
   const [showLiveMap, setShowLiveMap] = useState<boolean>(true);
   const [showWarrantyModal, setShowWarrantyModal] = useState<boolean>(false);
 
@@ -286,12 +353,27 @@ export function App() {
   // Direct Voice Call Overlay state
   const [showCallModal, setShowCallModal] = useState<boolean>(false);
   const [callSeconds, setCallSeconds] = useState<number>(0);
+  const [callStatus, setCallStatus] = useState<'ringing' | 'connected'>('ringing');
+  const [callCaption, setCallCaption] = useState<string>('');
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [isSpeakerOn, setIsSpeakerOn] = useState<boolean>(true);
+  const callAudioRef = useRef<HTMLAudioElement | null>(null);
 
   // Requests history & filter state
   const [bookingsHistory, setBookingsHistory] = useState<any[]>([]);
   const [serviceFilter, setServiceFilter] = useState('');
+
+  // Account / Profile state
+  const [profileName, setProfileName] = useState('Muhammad Ahmad');
+  const [profileEmail, setProfileEmail] = useState('ahmad@example.com');
+  const [preferredPayment, setPreferredPayment] = useState<
+    'JazzCash Escrow' | 'Easypaisa Escrow' | 'NayaPay Escrow' | 'Cash on Verification'
+  >('JazzCash Escrow');
+  const [savedStreet, setSavedStreet] = useState('Street 14, House 22');
+  const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+  const [activeAccountModal, setActiveAccountModal] = useState<
+    'personal' | 'payment' | 'addresses' | 'notifications' | null
+  >(null);
 
   // Splash Screen auto-advance after 0.9s
   useEffect(() => {
@@ -334,52 +416,433 @@ export function App() {
     }
   }, [screen, visibleBidsCount, liveBids.length]);
 
-  // Voice call duration timer
+  // Voice call duration timer & natural Lahori Urdu voice playback
   useEffect(() => {
     if (!showCallModal) {
       setCallSeconds(0);
+      setCallStatus('ringing');
+      if (callAudioRef.current) {
+        callAudioRef.current.pause();
+        callAudioRef.current = null;
+      }
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
       return;
     }
+
+    let cancelled = false;
+    setCallStatus('ringing');
+    setCallCaption(
+      liveEtaMinutes === 0
+        ? `Assalam-o-Alaikum bhaijaan! Main ${confirmedBooking.provider_name} bol raha hoon. Gate ke bahar pohanch gaya hoon!`
+        : `Assalam-o-Alaikum bhaijaan! Main ${confirmedBooking.provider_name} bol raha hoon. ${confirmedBooking.location} Markaz cross kar raha hoon, ${liveEtaMinutes} min mein gate par hoon!`
+    );
+
+    // Subtle phone ringback tone via Web Audio API while connecting
+    let ringCtx: AudioContext | null = null;
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      ringCtx = new AudioCtx();
+      const osc1 = ringCtx.createOscillator();
+      const osc2 = ringCtx.createOscillator();
+      const gain = ringCtx.createGain();
+      osc1.frequency.value = 440;
+      osc2.frequency.value = 480;
+      gain.gain.value = 0.035;
+      osc1.connect(gain);
+      osc2.connect(gain);
+      gain.connect(ringCtx.destination);
+      osc1.start();
+      osc2.start();
+      setTimeout(() => {
+        try {
+          osc1.stop();
+          osc2.stop();
+          ringCtx?.close();
+        } catch {}
+      }, 950);
+    } catch {}
+
     const timer = setInterval(() => {
       setCallSeconds((s) => s + 1);
     }, 1000);
-    return () => clearInterval(timer);
+
+    const speakUrduNatural = (urduText: string) => {
+      if (cancelled || !isSpeakerOn) return;
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+      const voices = window.speechSynthesis.getVoices();
+      const preferred =
+        voices.find((v) => /asad/i.test(v.name)) ||
+        voices.find((v) => /uzma/i.test(v.name)) ||
+        voices.find((v) => v.lang.toLowerCase().startsWith('ur')) ||
+        voices.find((v) => v.lang.toLowerCase() === 'hi-in' && /natural|google|madhur|swara/i.test(v.name)) ||
+        voices.find((v) => v.lang.toLowerCase() === 'hi-in');
+
+      if (!preferred) return; // Never fall back to robotic English TTS for Urdu
+
+      try {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(urduText);
+        utterance.voice = preferred;
+        utterance.lang = preferred.lang;
+        utterance.rate = 0.96;
+        utterance.pitch = 0.94;
+        window.speechSynthesis.speak(utterance);
+      } catch {}
+    };
+
+    const connectTimer = setTimeout(async () => {
+      if (cancelled) return;
+      setCallStatus('connected');
+
+      try {
+        const res = await fetch('/api/ustad-voice', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            provider_name: confirmedBooking.provider_name,
+            location: confirmedBooking.location,
+            eta_mins: liveEtaMinutes,
+            service: confirmedBooking.service_type,
+          }),
+        });
+        if (res.ok && !cancelled) {
+          const data = await res.json();
+          if (data.roman_text) setCallCaption(data.roman_text);
+          if (data.audio_base64 && isSpeakerOn) {
+            const audio = new Audio(
+              `data:${data.mime_type || 'audio/wav'};base64,${data.audio_base64}`
+            );
+            callAudioRef.current = audio;
+            await audio.play().catch(() => {
+              if (data.urdu_text) speakUrduNatural(data.urdu_text);
+            });
+            return;
+          }
+          if (data.urdu_text) {
+            speakUrduNatural(data.urdu_text);
+            return;
+          }
+        }
+      } catch {}
+
+      speakUrduNatural(
+        `السلام علیکم بھائی جان! میں ${confirmedBooking.provider_name} بول ریا آں۔ بس ${confirmedBooking.location} مارکیٹ کراس کر کے مین روڈ تے آ گیا واں، انشاءاللہ کجھ منٹاں وچ گیٹ تے پہنچ ریا آں۔`
+      );
+    }, 1000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      clearTimeout(connectTimer);
+      try {
+        ringCtx?.close();
+      } catch {}
+    };
   }, [showCallModal]);
 
-  // ── Voice Dictation Handler (Web Speech API + Interactive Preset Bar) ────
+  // Live Request Analysis multi-step progress
+  useEffect(() => {
+    if (!isLoadingRequest) {
+      setLoadingPhase(0);
+      return;
+    }
+    const t = setInterval(() => {
+      setLoadingPhase((p) => (p < 2 ? p + 1 : 2));
+    }, 550);
+    return () => clearInterval(t);
+  }, [isLoadingRequest]);
 
-  const handleToggleVoiceRecording = () => {
+  // Automated Live GPS Route & Proactive Ustad Updates on CONFIRMED screen
+  useEffect(() => {
+    if (screen !== 'CONFIRMED' || !autoSimulateRoute || routeProgress >= 100) return;
+    const timer = setInterval(() => {
+      setRouteProgress((prev) => {
+        const next = Math.min(100, prev + 2);
+        return next;
+      });
+    }, 450);
+    return () => clearInterval(timer);
+  }, [screen, autoSimulateRoute, routeProgress]);
+
+  useEffect(() => {
+    if (screen !== 'CONFIRMED') return;
+    if (routeProgress >= 95 && routeStage < 2) {
+      setRouteStage(2);
+    } else if (routeProgress >= 20 && routeProgress < 95 && routeStage === 0) {
+      setRouteStage(1);
+    }
+
+    const pushAutoUstadMsg = (key: string, text: string) => {
+      if (announcedMilestonesRef.current.has(key)) return;
+      announcedMilestonesRef.current.add(key);
+      setChatMessages((prev) => [
+        ...prev,
+        {
+          id: `auto-${key}-${Date.now()}`,
+          sender: 'ustad',
+          text,
+          time: 'Live',
+        },
+      ]);
+      if (!showChatSheet) {
+        setUnreadChatCount((c) => c + 1);
+      }
+    };
+
+    const serviceCtx = getServiceChatContext(confirmedBooking.service_type);
+
+    if (routeProgress >= 20 && routeProgress < 55) {
+      pushAutoUstadMsg(
+        'en_route',
+        `Main ${confirmedBooking.location} Markaz se nikal kar main boulevard par aa gaya hoon, traffic clear hai.`
+      );
+    } else if (routeProgress >= 55 && routeProgress < 95) {
+      pushAutoUstadMsg(
+        'halfway',
+        `Bas aadha rasta reh gaya hai! Mere paas ${serviceCtx.tools} sab ready hai.`
+      );
+    } else if (routeProgress >= 95) {
+      pushAutoUstadMsg(
+        'arrived',
+        `${serviceCtx.arrivedNote} Safety PIN ${confirmedBooking.arrival_pin} check kar lein.`
+      );
+    }
+  }, [
+    screen,
+    routeProgress,
+    routeStage,
+    confirmedBooking.location,
+    confirmedBooking.arrival_pin,
+    confirmedBooking.service_type,
+    showChatSheet,
+  ]);
+
+  // ── Voice Dictation Handler (MediaRecorder + Gemini + Web Speech API) ────
+
+  useEffect(() => {
+    if (!isRecordingVoice) {
+      setVoiceSeconds(0);
+      return;
+    }
+    const timer = setInterval(() => {
+      setVoiceSeconds((s) => s + 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isRecordingVoice]);
+
+  const stopVoiceRecording = () => {
+    setIsRecordingVoice(false);
+
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // Ignore stop errors
+      }
+      recognitionRef.current = null;
+    }
+
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {
+        // Ignore stop errors
+      }
+    } else if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+    }
+  };
+
+  const blobToWavBase64 = async (
+    blob: Blob
+  ): Promise<{ base64: string; mimeType: string }> => {
+    try {
+      const arrayBuf = await blob.arrayBuffer();
+      const AudioCtx =
+        window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx();
+      const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
+      await ctx.close();
+
+      const samples = decoded.getChannelData(0);
+      const sampleRate = decoded.sampleRate;
+      const wavBuffer = new ArrayBuffer(44 + samples.length * 2);
+      const view = new DataView(wavBuffer);
+
+      const writeStr = (offset: number, str: string) => {
+        for (let i = 0; i < str.length; i++) {
+          view.setUint8(offset + i, str.charCodeAt(i));
+        }
+      };
+
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + samples.length * 2, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, 'data');
+      view.setUint32(40, samples.length * 2, true);
+
+      let offset = 44;
+      for (let i = 0; i < samples.length; i++) {
+        const s = Math.max(-1, Math.min(1, samples[i]));
+        view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+        offset += 2;
+      }
+
+      const wavBlob = new Blob([wavBuffer], { type: 'audio/wav' });
+      const base64: string = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(String(reader.result || ''));
+        reader.onerror = reject;
+        reader.readAsDataURL(wavBlob);
+      });
+      return { base64, mimeType: 'audio/wav' };
+    } catch {
+      const base64: string = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(String(reader.result || ''));
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+      return { base64, mimeType: (blob.type || 'audio/webm').split(';')[0] };
+    }
+  };
+
+  const handleToggleVoiceRecording = async () => {
     if (isRecordingVoice) {
-      setIsRecordingVoice(false);
+      stopVoiceRecording();
       return;
     }
 
+    setVoiceError(null);
     setIsRecordingVoice(true);
     setVoiceUsed(true);
+    speechTranscriptRef.current = '';
+    audioChunksRef.current = [];
 
+    // 1. Start live Web Speech API for instant interim captions (when supported)
     const SpeechRecognition =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
     if (SpeechRecognition) {
       try {
         const recognition = new SpeechRecognition();
-        recognition.lang = 'ur-PK';
-        recognition.interimResults = false;
+        recognition.lang = 'en-PK';
+        recognition.interimResults = true;
+        recognition.continuous = true;
         recognition.maxAlternatives = 1;
         recognition.onresult = (event: any) => {
-          const transcript = event.results?.[0]?.[0]?.transcript;
-          if (transcript) {
-            setInputText(transcript);
-            setIsRecordingVoice(false);
+          let combined = '';
+          for (let i = 0; i < event.results.length; i++) {
+            combined += event.results[i][0].transcript + ' ';
+          }
+          const clean = combined.trim();
+          if (clean) {
+            speechTranscriptRef.current = clean;
+            setInputText(clean);
           }
         };
         recognition.onerror = () => {
-          // Keep interactive voice preset picker open
+          // MediaRecorder + Gemini transcription handles fallback cleanly
         };
         recognition.start();
+        recognitionRef.current = recognition;
       } catch {
-        // Keep interactive voice preset picker open
+        // MediaRecorder + Gemini transcription handles fallback cleanly
       }
+    }
+
+    // 2. Capture real microphone audio for Gemini 4 Hydrogen transcription
+    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        mediaStreamRef.current = stream;
+        const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+          ? 'audio/webm;codecs=opus'
+          : MediaRecorder.isTypeSupported('audio/webm')
+          ? 'audio/webm'
+          : '';
+        const recorder = mimeType
+          ? new MediaRecorder(stream, { mimeType })
+          : new MediaRecorder(stream);
+
+        recorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) {
+            audioChunksRef.current.push(e.data);
+          }
+        };
+
+        recorder.onstop = async () => {
+          stream.getTracks().forEach((t) => t.stop());
+          mediaStreamRef.current = null;
+          mediaRecorderRef.current = null;
+
+          // If SpeechRecognition already captured a clear transcript, keep it
+          if (speechTranscriptRef.current.trim().length > 2) {
+            return;
+          }
+
+          const chunks = audioChunksRef.current;
+          if (chunks.length === 0) return;
+
+          const audioBlob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+          if (audioBlob.size < 400) return;
+
+          setIsTranscribingVoice(true);
+          try {
+            const { base64, mimeType: finalMime } = await blobToWavBase64(audioBlob);
+
+            const res = await fetch('/api/voice-transcribe', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                audio_base64: base64,
+                mime_type: finalMime,
+              }),
+            });
+
+            if (res.ok) {
+              const data = await res.json();
+              if (data.transcript) {
+                setInputText(data.transcript);
+              } else {
+                setVoiceError('Could not hear clearly — try speaking closer or tap a sample.');
+              }
+            } else {
+              setVoiceError('Voice transcription failed — please try again or tap a sample.');
+            }
+          } catch {
+            setVoiceError('Could not transcribe audio — tap a sample below or type.');
+          } finally {
+            setIsTranscribingVoice(false);
+          }
+        };
+
+        recorder.start();
+        mediaRecorderRef.current = recorder;
+      } catch (err: any) {
+        if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+          setVoiceError('Microphone permission denied. Allow mic access or tap a sample below.');
+        } else if (err?.name === 'NotFoundError') {
+          setVoiceError('No microphone detected. Tap a sample voice note below.');
+        } else {
+          setVoiceError('Mic unavailable — tap a sample voice note below.');
+        }
+      }
+    } else if (!SpeechRecognition) {
+      setVoiceError('Voice recording is not supported in this browser — tap a sample below.');
     }
   };
 
@@ -629,12 +1092,17 @@ export function App() {
       status: 'confirmed',
     });
 
-    setRouteStage(1);
+    setRouteStage(0);
+    setRouteProgress(4);
+    setAutoSimulateRoute(true);
+    setUnreadChatCount(0);
+    announcedMilestonesRef.current.clear();
+    const serviceCtx = getServiceChatContext(intentData.serviceLabel);
     setChatMessages([
       {
         id: `msg-${Date.now()}`,
         sender: 'ustad',
-        text: `Assalam-o-Alaikum! Main ${bid.provider_name} se nikal chuka hoon. ${intentData.location} mein aapke ghar ki taraf aa raha hoon (${bid.eta_mins} min ETA).`,
+        text: `Assalam-o-Alaikum! Main ${bid.provider_name} se nikal chuka hoon (${intentData.serviceLabel}). Mere paas ${serviceCtx.tools} saath hai, ${bid.eta_mins} min mein ${intentData.location} pohanch raha hoon.`,
         time: 'Just now',
       },
     ]);
@@ -668,6 +1136,8 @@ export function App() {
           location: confirmedBooking.location,
           eta_mins: liveEtaMinutes,
           service: confirmedBooking.service_type,
+          issue_summary: intentData.diagnosisSummary,
+          chat_history: chatMessages.slice(-4),
         }),
       });
       if (res.ok) {
@@ -688,12 +1158,13 @@ export function App() {
       // Offline fallback reply
     }
 
+    const serviceCtx = getServiceChatContext(confirmedBooking.service_type);
     setChatMessages((prev) => [
       ...prev,
       {
         id: `ustad-${Date.now()}`,
         sender: 'ustad',
-        text: `Ji behtareen! Main ${confirmedBooking.location} Markaz cross kar chuka hoon, tools mere paas hain.`,
+        text: `Ji behtareen! Main ${confirmedBooking.location} Markaz cross kar chuka hoon, ${serviceCtx.tools} mere paas hain.`,
         time: 'Just now',
       },
     ]);
@@ -735,27 +1206,91 @@ export function App() {
     }
   };
 
-  // Dynamic Live Map Route Math based on routeStage (0..3)
+  // Dynamic Live Map Route Math based on continuous routeProgress (0..100)
+  const routeRatio = Math.min(1, Math.max(0, routeProgress / 100));
   const liveEtaMinutes =
-    routeStage === 0
-      ? confirmedBooking.eta_mins
-      : routeStage === 1
-      ? Math.max(6, Math.round(confirmedBooking.eta_mins * 0.55))
-      : 0;
+    routeStage >= 2 || routeProgress >= 95
+      ? 0
+      : Math.max(1, Math.ceil(confirmedBooking.eta_mins * (1 - routeRatio)));
 
   const liveDistanceKm =
-    routeStage === 0
-      ? confirmedBooking.distance_km
-      : routeStage === 1
-      ? Number((confirmedBooking.distance_km * 0.45).toFixed(1))
-      : 0.0;
+    routeStage >= 2 || routeProgress >= 95
+      ? 0.0
+      : Number((confirmedBooking.distance_km * (1 - routeRatio)).toFixed(1));
 
-  const bikeCoordinates =
-    routeStage === 0
-      ? { x: 64, y: 125 }
-      : routeStage === 1
-      ? { x: 185, y: 86 }
-      : { x: 308, y: 54 };
+  // Street-following polyline route (Markaz -> Service Rd -> Main Blvd -> Chowk -> St 14 -> Home)
+  const routeWaypoints = [
+    { x: 52, y: 150 },
+    { x: 122, y: 150 },
+    { x: 122, y: 102 },
+    { x: 236, y: 102 },
+    { x: 236, y: 54 },
+    { x: 306, y: 54 },
+  ];
+
+  const { bikeCoordinates, traveledPoints, remainingPoints, turnInstruction } = (() => {
+    const segLengths: number[] = [];
+    let totalLen = 0;
+    for (let i = 0; i < routeWaypoints.length - 1; i++) {
+      const dx = routeWaypoints[i + 1].x - routeWaypoints[i].x;
+      const dy = routeWaypoints[i + 1].y - routeWaypoints[i].y;
+      const len = Math.hypot(dx, dy);
+      segLengths.push(len);
+      totalLen += len;
+    }
+
+    let targetDist = routeRatio * totalLen;
+    let pos = routeWaypoints[0];
+    const traveled: Array<{ x: number; y: number }> = [routeWaypoints[0]];
+    const remaining: Array<{ x: number; y: number }> = [];
+    let found = false;
+
+    for (let i = 0; i < segLengths.length; i++) {
+      const p1 = routeWaypoints[i];
+      const p2 = routeWaypoints[i + 1];
+      const segLen = segLengths[i];
+
+      if (!found && targetDist <= segLen) {
+        const u = segLen > 0 ? targetDist / segLen : 0;
+        pos = {
+          x: Math.round(p1.x + (p2.x - p1.x) * u),
+          y: Math.round(p1.y + (p2.y - p1.y) * u),
+        };
+        traveled.push(pos);
+        remaining.push(pos);
+        remaining.push(p2);
+        found = true;
+      } else if (!found) {
+        targetDist -= segLen;
+        traveled.push(p2);
+      } else {
+        remaining.push(p2);
+      }
+    }
+
+    if (!found) {
+      pos = routeWaypoints[routeWaypoints.length - 1];
+      remaining.push(pos);
+    }
+
+    const instruction =
+      routeProgress >= 95
+        ? 'Arrived at Your Gate'
+        : routeProgress >= 75
+        ? 'Turning onto Street 14'
+        : routeProgress >= 48
+        ? 'Crossing Sector Chowk'
+        : routeProgress >= 22
+        ? 'Heading along Main Blvd'
+        : `Leaving ${confirmedBooking.location} Markaz`;
+
+    return {
+      bikeCoordinates: pos,
+      traveledPoints: traveled.map((p) => `${p.x},${p.y}`).join(' '),
+      remainingPoints: remaining.map((p) => `${p.x},${p.y}`).join(' '),
+      turnInstruction: instruction,
+    };
+  })();
 
   const showBottomTabs = ['HOME', 'SERVICES', 'REQUESTS', 'ACCOUNT'].includes(screen);
 
@@ -769,14 +1304,12 @@ export function App() {
         className="min-h-screen bg-[#E2E8F0] flex justify-center items-center cursor-pointer select-none"
       >
         <div className="w-full max-w-[430px] min-h-screen bg-white flex flex-col items-center justify-center px-6 shadow-2xl relative">
-          <div className="w-20 h-20 rounded-[22px] bg-[#2F49F3] flex items-center justify-center shadow-lg shadow-[#2F49F3]/25">
-            <BrandLinkIcon size={48} />
-          </div>
-          <div className="mt-5 text-[28px] font-extrabold tracking-tight">
-            <span className="text-[#0F172A]">Ustad</span>
-            <span className="text-[#2F49F3]">Go</span>
-          </div>
-          <div className="mt-1.5 text-[11px] font-semibold tracking-[0.22em] text-[#8E95A5] uppercase">
+          <img
+            src="/ustadgo-wordmark.png"
+            alt="UstadGo"
+            className="h-16 w-auto object-contain"
+          />
+          <div className="mt-3 text-[11px] font-semibold tracking-[0.22em] text-[#8E95A5] uppercase">
             HOME SERVICES AT FAIR PRICES
           </div>
 
@@ -798,32 +1331,62 @@ export function App() {
         {screen === 'HOME' && (
           <>
             <header className="sticky top-0 z-30 bg-white border-b border-slate-200/80 px-4 py-3 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-[12px] bg-[#2F49F3] flex items-center justify-center shadow-sm">
-                  <BrandLinkIcon size={26} />
-                </div>
-                <span className="text-[20px] font-extrabold tracking-tight text-[#0F172A]">
-                  Ustad<span className="text-[#2F49F3]">Go</span>
-                </span>
+              <div className="flex items-center">
+                <img
+                  src="/ustadgo-wordmark-sm.png"
+                  alt="UstadGo"
+                  className="h-9 w-auto object-contain"
+                />
               </div>
 
               <div className="flex items-center gap-2">
-                <div className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-[#C7D2FE] bg-[#F2F4FF] text-[#2F49F3] text-xs font-bold">
-                  <MapPin className="w-3.5 h-3.5" />
-                  <select
-                    value={selectedArea}
-                    onChange={(e) => setSelectedArea(e.target.value)}
-                    className="bg-transparent font-bold focus:outline-none cursor-pointer"
+                <div ref={areaMenuRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setShowAreaMenu((v) => !v)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#C7D2FE] bg-[#F2F4FF] hover:bg-[#E0E7FF] text-[#2F49F3] text-xs font-bold transition cursor-pointer"
                     aria-label="Select neighborhood"
+                    aria-expanded={showAreaMenu}
                   >
-                    {['G-13', 'F-10', 'F-7', 'DHA', 'Johar Town', 'Gulberg', 'Wapda Town'].map(
-                      (area) => (
-                        <option key={area} value={area} className="bg-white text-slate-900">
-                          {area}
-                        </option>
-                      )
-                    )}
-                  </select>
+                    <MapPin className="w-3.5 h-3.5 shrink-0" />
+                    <span>{selectedArea}</span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                        showAreaMenu ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {showAreaMenu && (
+                    <div className="absolute right-0 mt-2 w-44 rounded-[18px] bg-white border border-[#C7D2FE] shadow-[0_12px_32px_rgba(15,23,42,0.12)] p-1.5 z-50">
+                      <div className="px-2.5 py-1 text-[10px] font-extrabold tracking-wider text-[#8E95A5] uppercase">
+                        Select Sector
+                      </div>
+                      {['G-13', 'F-10', 'F-7', 'DHA', 'Johar Town', 'Gulberg', 'Wapda Town'].map(
+                        (area) => {
+                          const isSelected = selectedArea === area;
+                          return (
+                            <button
+                              key={area}
+                              type="button"
+                              onClick={() => {
+                                setSelectedArea(area);
+                                setShowAreaMenu(false);
+                              }}
+                              className={`w-full px-3 py-2 rounded-[12px] text-left text-xs font-bold flex items-center justify-between transition cursor-pointer ${
+                                isSelected
+                                  ? 'bg-[#EEF1FF] text-[#2F49F3]'
+                                  : 'text-[#0F172A] hover:bg-[#F7F8FA]'
+                              }`}
+                            >
+                              <span>{area}</span>
+                              {isSelected && <Check className="w-3.5 h-3.5 text-[#2F49F3] stroke-[2.5]" />}
+                            </button>
+                          );
+                        }
+                      )}
+                    </div>
+                  )}
                 </div>
                 <PWAInstallButton />
               </div>
@@ -883,24 +1446,73 @@ export function App() {
                   </div>
                 )}
 
-                {/* Interactive Voice Note Dictation Drawer */}
-                {isRecordingVoice && (
+                {/* Interactive Voice Recording & Transcribing Panel */}
+                {(isRecordingVoice || isTranscribingVoice || voiceError) && (
                   <div className="rounded-[14px] bg-[#FFFBEB] border border-[#FDE68A] p-3 space-y-2.5">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2 text-xs font-extrabold text-[#92400E]">
-                        <Mic className="w-4 h-4 text-[#D97706]" />
-                        <span>Listening in Urdu / Roman Urdu / English...</span>
+                        <span
+                          className={`w-2.5 h-2.5 rounded-full ${
+                            isTranscribingVoice
+                              ? 'bg-[#2F49F3] animate-ping'
+                              : isRecordingVoice
+                              ? 'bg-[#DC2626] animate-pulse'
+                              : 'bg-[#D97706]'
+                          }`}
+                        />
+                        <span>
+                          {isTranscribingVoice
+                            ? 'Transcribing Urdu / English...'
+                            : isRecordingVoice
+                            ? `Listening (${String(Math.floor(voiceSeconds / 60)).padStart(2, '0')}:${String(
+                                voiceSeconds % 60
+                              ).padStart(2, '0')})`
+                            : 'Voice Note'}
+                        </span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setIsRecordingVoice(false)}
-                        className="text-[11px] font-bold text-[#78350F] underline cursor-pointer"
-                      >
-                        Done
-                      </button>
+
+                      {isRecordingVoice ? (
+                        <button
+                          type="button"
+                          onClick={stopVoiceRecording}
+                          className="px-2.5 py-1 rounded-lg bg-[#DC2626] text-white text-[11px] font-extrabold cursor-pointer hover:bg-red-700 transition"
+                        >
+                          Stop & Transcribe
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setVoiceError(null)}
+                          className="text-[11px] font-bold text-[#78350F] underline cursor-pointer"
+                        >
+                          Close
+                        </button>
+                      )}
                     </div>
+
+                    {isRecordingVoice && (
+                      <div className="flex items-center gap-1 h-4 px-1">
+                        {[10, 16, 8, 14, 18, 12, 16, 9, 15, 11, 17, 10].map((h, i) => (
+                          <span
+                            key={i}
+                            className="w-1 rounded-full bg-[#D97706] animate-pulse"
+                            style={{
+                              height: `${h}px`,
+                              animationDelay: `${i * 75}ms`,
+                            }}
+                          />
+                        ))}
+                      </div>
+                    )}
+
+                    {voiceError && (
+                      <div className="text-[11px] font-semibold text-[#DC2626]">
+                        {voiceError}
+                      </div>
+                    )}
+
                     <div className="text-[11px] text-[#78350F]">
-                      Speak now or tap a sample voice note below to test instant dictation:
+                      Speak in Urdu, Roman Urdu, or English — or tap a sample voice note:
                     </div>
                     <div className="flex flex-col gap-1.5">
                       {VOICE_PRESETS.map((vp) => (
@@ -908,9 +1520,10 @@ export function App() {
                           key={vp.label}
                           type="button"
                           onClick={() => {
+                            stopVoiceRecording();
+                            setVoiceError(null);
                             setInputText(vp.text);
                             setVoiceUsed(true);
-                            setIsRecordingVoice(false);
                           }}
                           className="text-left text-xs font-bold text-[#0F172A] bg-white hover:bg-[#FEF3C7] border border-[#FDE68A] rounded-xl px-3 py-2 transition cursor-pointer"
                         >
@@ -1034,9 +1647,28 @@ export function App() {
                     className="w-12 h-12 rounded-full bg-[#2F49F3] hover:bg-[#233CE0] disabled:opacity-60 flex items-center justify-center text-white shadow-md transition cursor-pointer shrink-0"
                     aria-label="Get Fair Price Estimate"
                   >
-                    <Send className="w-5 h-5 translate-x-0.5" />
+                    <Send className="w-5 h-5 -translate-x-[1px] translate-y-[1px]" />
                   </button>
                 </div>
+
+                {/* Live Consumer Progress Indicator while checking rates & Ustads */}
+                {isLoadingRequest && (
+                  <div className="rounded-[14px] bg-[#EEF1FF] border border-[#C7D2FE] px-3.5 py-2.5 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-bold text-[#1E40AF]">
+                      <span className="w-2 h-2 rounded-full bg-[#2F49F3] animate-ping" />
+                      <span>
+                        {loadingPhase === 0
+                          ? 'Analyzing your issue & symptoms...'
+                          : loadingPhase === 1
+                          ? `Checking fair rates in ${selectedArea}...`
+                          : 'Finding top-rated Ustads nearby...'}
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-mono font-bold text-[#2F49F3]">
+                      {loadingPhase === 0 ? '33%' : loadingPhase === 1 ? '68%' : '95%'}
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Popular Services Grid for 1-Tap Booking */}
@@ -1454,11 +2086,19 @@ export function App() {
 
                   <button
                     type="button"
-                    onClick={() => setShowChatSheet(true)}
-                    className="py-3 px-2 rounded-[14px] bg-[#EEF1FF] border border-[#3B5BFF] text-[#2F49F3] font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[#E0E7FF] transition whitespace-nowrap"
+                    onClick={() => {
+                      setUnreadChatCount(0);
+                      setShowChatSheet(true);
+                    }}
+                    className="relative py-3 px-2 rounded-[14px] bg-[#EEF1FF] border border-[#3B5BFF] text-[#2F49F3] font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[#E0E7FF] transition whitespace-nowrap"
                   >
                     <MessageCircle className="w-3.5 h-3.5 shrink-0" />
                     <span>Quick Chat</span>
+                    {unreadChatCount > 0 && (
+                      <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#05A66B] text-white text-[10px] font-extrabold flex items-center justify-center shadow-xs">
+                        {unreadChatCount}
+                      </span>
+                    )}
                   </button>
 
                   <button
@@ -1478,6 +2118,12 @@ export function App() {
                       <div className="flex items-center gap-1.5 font-extrabold text-[#0F172A]">
                         <MapPin className="w-3.5 h-3.5 text-[#2F49F3]" />
                         <span>Live Route · {confirmedBooking.location}</span>
+                        {autoSimulateRoute && routeProgress < 100 && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#EAFBF3] text-[#05A66B] text-[9px] font-extrabold uppercase tracking-wider">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#05A66B] animate-pulse" />
+                            LIVE
+                          </span>
+                        )}
                       </div>
                       <span className="font-mono font-bold text-[#05A66B] tabular-nums">
                         {liveDistanceKm === 0
@@ -1486,69 +2132,181 @@ export function App() {
                       </span>
                     </div>
 
+                    {/* Smooth Route Progress Bar */}
+                    <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-[#2F49F3] transition-all duration-300"
+                        style={{ width: `${routeProgress}%` }}
+                      />
+                    </div>
+
                     {/* Interactive Vector Neighborhood Street Map */}
-                    <div className="relative w-full h-40 rounded-xl bg-[#EEF2FF] border border-[#C7D2FE] overflow-hidden">
+                    <div className="relative w-full h-48 rounded-2xl bg-[#EEF2F7] border border-slate-200 overflow-hidden shadow-inner">
+                      {/* Floating Turn-by-Turn GPS Pill */}
+                      <div className="absolute top-2.5 left-2.5 z-10 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/95 backdrop-blur-xs border border-slate-200/90 shadow-xs text-[10.5px] font-extrabold text-[#0F172A]">
+                        <Navigation className="w-3 h-3 text-[#2F49F3]" />
+                        <span>{turnInstruction}</span>
+                      </div>
+
                       <svg
-                        viewBox="0 0 360 160"
+                        viewBox="0 0 360 192"
                         className="w-full h-full"
                         xmlns="http://www.w3.org/2000/svg"
                       >
-                        {/* Neighborhood Sector Blocks & Streets */}
-                        <rect x="0" y="0" width="360" height="160" fill="#EEF2FF" />
+                        {/* Base Map Land */}
+                        <rect x="0" y="0" width="360" height="192" fill="#EEF2F6" />
+
+                        {/* Greenbelts & Sector Park */}
+                        <rect x="136" y="16" width="84" height="66" rx="10" fill="#D1FAE5" />
+                        <circle cx="155" cy="34" r="6" fill="#A7F3D0" />
+                        <circle cx="198" cy="30" r="7" fill="#A7F3D0" />
+                        <circle cx="176" cy="58" r="8" fill="#A7F3D0" />
+                        <text
+                          x="156"
+                          y="74"
+                          fill="#047857"
+                          fontSize="7.5"
+                          fontWeight="700"
+                          letterSpacing="0.4"
+                        >
+                          Sector Park
+                        </text>
+
+                        {/* Commercial Markaz Plaza Footprints */}
+                        <rect x="18" y="118" width="86" height="58" rx="8" fill="#FEF3C7" fillOpacity="0.65" />
+                        <rect x="26" y="126" width="22" height="14" rx="2" fill="#FDE68A" />
+                        <rect x="54" y="126" width="26" height="14" rx="2" fill="#FDE68A" />
+                        <rect x="26" y="158" width="34" height="12" rx="2" fill="#FDE68A" />
+
+                        {/* Residential Block Building Footprints */}
+                        <g fill="#E2E8F0">
+                          <rect x="20" y="20" width="34" height="18" rx="3" />
+                          <rect x="64" y="20" width="42" height="18" rx="3" />
+                          <rect x="20" y="50" width="44" height="22" rx="3" />
+                          <rect x="74" y="50" width="32" height="22" rx="3" />
+                          <rect x="254" y="18" width="28" height="18" rx="3" />
+                          <rect x="292" y="18" width="46" height="18" rx="3" />
+                          <rect x="254" y="68" width="38" height="16" rx="3" />
+                          <rect x="302" y="68" width="36" height="16" rx="3" />
+                          <rect x="138" y="120" width="36" height="20" rx="3" />
+                          <rect x="184" y="120" width="36" height="20" rx="3" />
+                          <rect x="254" y="120" width="42" height="22" rx="3" />
+                          <rect x="306" y="120" width="34" height="22" rx="3" />
+                        </g>
+
+                        {/* Secondary Streets (Casings + White Fill) */}
                         <path
-                          d="M 0 40 L 360 40 M 0 95 L 360 95 M 0 140 L 360 140 M 75 0 L 75 160 M 185 0 L 185 160 M 295 0 L 295 160"
-                          stroke="#DBEAFE"
-                          strokeWidth="10"
-                        />
-                        {/* Route Background Track */}
-                        <path
-                          d="M 50 130 Q 120 125 185 86 T 308 54"
+                          d="M 0 54 L 360 54 M 0 150 L 360 150 M 122 0 L 122 192 M 236 0 L 236 192 M 306 0 L 306 192"
                           fill="none"
                           stroke="#CBD5E1"
+                          strokeWidth="12"
+                        />
+                        <path
+                          d="M 0 54 L 360 54 M 0 150 L 360 150 M 122 0 L 122 192 M 236 0 L 236 192 M 306 0 L 306 192"
+                          fill="none"
+                          stroke="#FFFFFF"
+                          strokeWidth="9.5"
+                        />
+
+                        {/* Main Boulevard (Wider Arterial Road + Dashed Centerline) */}
+                        <path
+                          d="M 0 102 L 360 102"
+                          fill="none"
+                          stroke="#CBD5E1"
+                          strokeWidth="18"
+                        />
+                        <path
+                          d="M 0 102 L 360 102"
+                          fill="none"
+                          stroke="#FFFFFF"
+                          strokeWidth="15"
+                        />
+                        <path
+                          d="M 0 102 L 360 102"
+                          fill="none"
+                          stroke="#E2E8F0"
+                          strokeWidth="1.2"
+                          strokeDasharray="6 6"
+                        />
+
+                        {/* Sector Chowk Roundabout */}
+                        <circle cx="180" cy="102" r="14" fill="#CBD5E1" />
+                        <circle cx="180" cy="102" r="12" fill="#FFFFFF" />
+                        <circle cx="180" cy="102" r="5.5" fill="#A7F3D0" stroke="#6EE7B7" strokeWidth="1" />
+
+                        {/* Subtle Street Labels */}
+                        <text x="16" y="96" fill="#64748B" fontSize="7.5" fontWeight="700">
+                          MAIN BLVD
+                        </text>
+                        <text x="248" y="47" fill="#64748B" fontSize="7" fontWeight="700">
+                          STREET 14
+                        </text>
+                        <text x="130" y="164" fill="#64748B" fontSize="7" fontWeight="700">
+                          SERVICE RD
+                        </text>
+
+                        {/* Traveled Route (Soft Blue) */}
+                        <polyline
+                          points={traveledPoints}
+                          fill="none"
+                          stroke="#93C5FD"
                           strokeWidth="6"
                           strokeLinecap="round"
+                          strokeLinejoin="round"
                         />
-                        {/* Active Highlighted GPS Route */}
-                        <path
-                          d="M 50 130 Q 120 125 185 86 T 308 54"
+
+                        {/* Remaining Active GPS Route (White Casing + Royal Blue) */}
+                        <polyline
+                          points={remainingPoints}
+                          fill="none"
+                          stroke="#FFFFFF"
+                          strokeWidth="8.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                        <polyline
+                          points={remainingPoints}
                           fill="none"
                           stroke="#2F49F3"
                           strokeWidth="5"
-                          strokeDasharray="6 4"
                           strokeLinecap="round"
+                          strokeLinejoin="round"
                         />
 
                         {/* Origin Pin: Sector Markaz */}
-                        <circle cx="50" cy="130" r="6" fill="#64748B" />
+                        <circle cx="52" cy="150" r="5.5" fill="#475569" stroke="white" strokeWidth="2" />
                         <text
-                          x="22"
-                          y="148"
-                          fill="#475569"
+                          x="20"
+                          y="168"
+                          fill="#334155"
                           fontSize="9"
-                          fontWeight="700"
+                          fontWeight="800"
                         >
                           {confirmedBooking.location} Markaz
                         </text>
 
                         {/* Destination Pin: Customer Home */}
-                        <circle cx="308" cy="54" r="10" fill="#05A66B" fillOpacity="0.2" />
-                        <circle cx="308" cy="54" r="6" fill="#05A66B" stroke="white" strokeWidth="2" />
+                        <circle cx="306" cy="54" r="11" fill="#05A66B" fillOpacity="0.18" />
+                        <circle cx="306" cy="54" r="6.5" fill="#05A66B" stroke="white" strokeWidth="2" />
+                        <rect x="275" y="25" width="62" height="16" rx="8" fill="#065F46" />
                         <text
-                          x="275"
-                          y="36"
-                          fill="#065F46"
-                          fontSize="10"
+                          x="306"
+                          y="35.5"
+                          textAnchor="middle"
+                          fill="white"
+                          fontSize="8.5"
                           fontWeight="800"
                         >
                           Your Home
                         </text>
 
-                        {/* Moving Ustad Motorbike Marker */}
+                        {/* Moving Ustad Marker with Pulsing Radar Halo & Floating ETA */}
                         <g
                           transform={`translate(${bikeCoordinates.x}, ${bikeCoordinates.y})`}
                           className="transition-transform duration-300"
                         >
-                          <circle cx="0" cy="0" r="14" fill="#2F49F3" fillOpacity="0.22" />
+                          <circle cx="0" cy="0" r="16" fill="#2F49F3" fillOpacity="0.16" />
+                          <circle cx="0" cy="0" r="11" fill="#2F49F3" fillOpacity="0.28" />
                           <circle
                             cx="0"
                             cy="0"
@@ -1558,19 +2316,43 @@ export function App() {
                             strokeWidth="2.5"
                           />
                           <text
-                            x="-5"
-                            y="3.5"
+                            x="0"
+                            y="3"
+                            textAnchor="middle"
                             fill="white"
-                            fontSize="8"
+                            fontSize="7.5"
                             fontWeight="800"
                           >
                             {confirmedBooking.initials}
                           </text>
+
+                          {liveEtaMinutes > 0 && (
+                            <g transform="translate(0, -19)">
+                              <rect
+                                x="-16"
+                                y="-9"
+                                width="32"
+                                height="14"
+                                rx="7"
+                                fill="#0F172A"
+                              />
+                              <text
+                                x="0"
+                                y="1"
+                                textAnchor="middle"
+                                fill="white"
+                                fontSize="7.5"
+                                fontWeight="800"
+                              >
+                                {liveEtaMinutes}m
+                              </text>
+                            </g>
+                          )}
                         </g>
                       </svg>
                     </div>
 
-                    {/* Interactive Stage Simulator Control for Judges & Users */}
+                    {/* Interactive Live Auto-Tracking & Fast-Forward Controls */}
                     <div className="flex items-center justify-between gap-2 pt-0.5">
                       <span className="text-[11px] font-semibold text-[#64748B]">
                         Stage:{' '}
@@ -1584,13 +2366,45 @@ export function App() {
                             : 'Job Complete'}
                         </strong>
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setRouteStage((s) => (s < 3 ? s + 1 : 0))}
-                        className="px-3 py-1.5 rounded-lg bg-white border border-[#C7D2FE] text-[#2F49F3] text-[11px] font-extrabold hover:bg-[#EEF1FF] transition cursor-pointer"
-                      >
-                        {routeStage < 3 ? 'Advance Live Stage →' : 'Reset Route ↺'}
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        {routeProgress < 100 && (
+                          <button
+                            type="button"
+                            onClick={() => setAutoSimulateRoute((v) => !v)}
+                            className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-extrabold transition cursor-pointer ${
+                              autoSimulateRoute
+                                ? 'bg-[#EAFBF3] border-[#A7F0BA] text-[#05A66B]'
+                                : 'bg-white border-slate-200 text-[#64748B]'
+                            }`}
+                          >
+                            {autoSimulateRoute ? 'Pause Live' : 'Resume Live'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (routeStage < 2) {
+                              setRouteStage(2);
+                              setRouteProgress(100);
+                            } else if (routeStage === 2) {
+                              setRouteStage(3);
+                              setRouteProgress(100);
+                            } else {
+                              announcedMilestonesRef.current.clear();
+                              setRouteStage(0);
+                              setRouteProgress(4);
+                              setAutoSimulateRoute(true);
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-white border border-[#C7D2FE] text-[#2F49F3] text-[11px] font-extrabold hover:bg-[#EEF1FF] transition cursor-pointer"
+                        >
+                          {routeStage < 2
+                            ? 'Fast-Forward Arrival →'
+                            : routeStage === 2
+                            ? 'Mark Complete →'
+                            : 'Replay Route ↺'}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -1852,10 +2666,10 @@ export function App() {
               <button
                 type="button"
                 onClick={handleOpenRecoveryScreen}
-                className="w-full py-3.5 rounded-[16px] bg-[#EEF1FF] border border-[#C7D2FE] text-[#2F49F3] text-[14px] font-extrabold flex items-center justify-center gap-2 cursor-pointer hover:bg-[#E0E7FF] transition"
+                className="w-full py-3.5 px-4 rounded-[16px] bg-[#EEF1FF] border border-[#C7D2FE] text-[#2F49F3] text-[13.5px] font-extrabold flex items-center justify-center gap-2 cursor-pointer hover:bg-[#E0E7FF] transition"
               >
-                <RefreshCw className="w-4 h-4" />
-                <span>Provider Delayed or Cancelled? Get Instant Replacement</span>
+                <RefreshCw className="w-4 h-4 shrink-0" />
+                <span>Delayed or Cancelled? Instant Replacement</span>
               </button>
 
               {/* New Request Button */}
@@ -2098,57 +2912,265 @@ export function App() {
            ════════════════════════════════════════════════════════════════════ */}
         {screen === 'ACCOUNT' && (
           <>
-            <header className="sticky top-0 z-30 bg-white border-b border-slate-200/80 px-4 py-3.5 flex items-center justify-between">
-              <h1 className="text-[18px] font-extrabold text-[#0F172A]">
-                My Account
-              </h1>
-              <PWAInstallButton />
-            </header>
-
-            <main className="flex-1 overflow-y-auto px-4 pt-4 pb-24 space-y-4">
-              <div className="rounded-[20px] bg-white border border-slate-200/90 p-4 flex items-center gap-3.5 shadow-xs">
-                <div className="w-13 h-13 rounded-full bg-[#EEF1FF] border-[1.5px] border-[#2F49F3] flex items-center justify-center text-[#2F49F3] font-extrabold text-base">
-                  AH
-                </div>
+            <main className="flex-1 overflow-y-auto px-4 pt-5 pb-24 space-y-4">
+              {/* Top Page Header */}
+              <div className="flex items-start justify-between px-0.5">
                 <div>
-                  <div className="text-[17px] font-extrabold text-[#0F172A]">Ahmad</div>
-                  <div className="text-xs text-[#64748B]">
-                    Verified Customer · Area: {selectedArea}
+                  <h1 className="text-[26px] font-extrabold text-[#0F172A] tracking-tight leading-tight">
+                    Profile
+                  </h1>
+                  <p className="text-[13.5px] text-[#8E95A5] mt-0.5">
+                    Manage your account and settings
+                  </p>
+                </div>
+                <PWAInstallButton />
+              </div>
+
+              {/* Hero Profile Card */}
+              <div className="rounded-[24px] bg-white border border-slate-200/80 shadow-[0_2px_12px_rgba(15,23,42,0.04)] px-5 pt-7 pb-6 text-center">
+                <div className="w-18 h-18 rounded-full bg-[#2F49F3] text-white flex items-center justify-center mx-auto text-[24px] font-extrabold tracking-tight shadow-sm">
+                  {profileName
+                    .split(' ')
+                    .map((n) => n[0])
+                    .join('')
+                    .slice(0, 2)
+                    .toUpperCase()}
+                </div>
+
+                <div className="mt-4 text-[20px] font-extrabold text-[#0F172A] tracking-tight">
+                  {profileName}
+                </div>
+                <div className="text-[13.5px] text-[#8E95A5] mt-0.5">{profileEmail}</div>
+
+                <div className="mt-6 pt-5 border-t border-slate-100 grid grid-cols-2 divide-x divide-slate-100">
+                  <div className="px-2">
+                    <div className="text-[22px] font-extrabold text-[#0F172A] tabular-nums">
+                      {12 + Math.max(0, bookingsHistory.length - 1)}
+                    </div>
+                    <div className="text-xs font-medium text-[#8E95A5] mt-0.5">
+                      Total Bookings
+                    </div>
+                  </div>
+
+                  <div className="px-2 relative">
+                    <Star className="w-3.5 h-3.5 text-[#FFC83D] fill-[#FFC83D] absolute top-0.5 right-4" />
+                    <div className="text-[22px] font-extrabold text-[#0F172A] tabular-nums">
+                      {450 + Math.max(0, bookingsHistory.length - 1) * 25}
+                    </div>
+                    <div className="text-xs font-medium text-[#8E95A5] mt-0.5">
+                      GoPoints
+                    </div>
                   </div>
                 </div>
               </div>
 
-              <div className="rounded-[20px] bg-white border border-slate-200/90 p-4 space-y-3 shadow-xs">
-                <div className="text-sm font-extrabold text-[#0F172A]">
-                  UstadGo Consumer Protections
+              {/* ACCOUNT SETTINGS Card */}
+              <div className="rounded-[24px] bg-white border border-slate-200/80 shadow-[0_2px_12px_rgba(15,23,42,0.04)] px-5 py-4 space-y-2">
+                <div className="flex items-center gap-2 text-[11px] font-extrabold tracking-[0.12em] text-[#2F49F3] uppercase pb-1">
+                  <Settings className="w-3.5 h-3.5" />
+                  <span>ACCOUNT SETTINGS</span>
                 </div>
-                <div className="space-y-2.5 text-xs text-[#475569]">
-                  <div className="flex items-center gap-2.5">
-                    <ShieldCheck className="w-4 h-4 text-[#05A66B] shrink-0" />
-                    <span>
-                      Itemized fair price estimates & wage-floor protection
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2.5">
-                    <Lock className="w-4 h-4 text-[#2F49F3] shrink-0" />
-                    <span>
-                      Escrow payment protection — release funds only when satisfied
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2.5">
-                    <Navigation className="w-4 h-4 text-[#2F49F3] shrink-0" />
-                    <span>
-                      Interactive live route map, direct Roman Urdu chat & voice calling
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2.5">
-                    <Star className="w-4 h-4 text-[#D97706] shrink-0" />
-                    <span>30-day service warranty on every booking</span>
-                  </div>
+
+                <div className="divide-y divide-slate-100">
+                  {[
+                    {
+                      id: 'personal' as const,
+                      label: 'Personal Details',
+                      icon: <User className="w-4 h-4 text-[#94A3B8]" />,
+                    },
+                    {
+                      id: 'payment' as const,
+                      label: 'Payment Methods',
+                      icon: <CreditCard className="w-4 h-4 text-[#94A3B8]" />,
+                    },
+                    {
+                      id: 'addresses' as const,
+                      label: 'Saved Addresses',
+                      icon: <MapPin className="w-4 h-4 text-[#94A3B8]" />,
+                    },
+                    {
+                      id: 'notifications' as const,
+                      label: 'Notifications',
+                      icon: <Bell className="w-4 h-4 text-[#94A3B8]" />,
+                    },
+                  ].map((row) => (
+                    <button
+                      key={row.id}
+                      type="button"
+                      onClick={() => setActiveAccountModal(row.id)}
+                      className="w-full py-3.5 flex items-center justify-between text-left hover:bg-slate-50/70 -mx-2 px-2 rounded-xl transition cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-7 h-7 rounded-full bg-[#F8FAFC] flex items-center justify-center">
+                          {row.icon}
+                        </div>
+                        <span className="text-[14.5px] font-semibold text-[#0F172A]">
+                          {row.label}
+                        </span>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-[#94A3B8]" />
+                    </button>
+                  ))}
                 </div>
               </div>
+
+              {/* Log Out Button */}
+              <button
+                type="button"
+                onClick={() => setScreen('SPLASH')}
+                className="w-full py-3.5 rounded-[16px] bg-white border border-[#FECACA] text-[#EF4444] text-[15px] font-extrabold hover:bg-red-50 transition cursor-pointer shadow-2xs"
+              >
+                Log Out
+              </button>
             </main>
           </>
+        )}
+
+        {/* ════════════════════════════════════════════════════════════════════
+            MODAL 0: ACCOUNT SETTINGS DETAIL SHEET
+           ════════════════════════════════════════════════════════════════════ */}
+        {activeAccountModal && (
+          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end justify-center">
+            <div className="w-full max-w-[430px] bg-white rounded-t-[24px] shadow-2xl p-5 space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 className="text-base font-extrabold text-[#0F172A]">
+                  {activeAccountModal === 'personal'
+                    ? 'Personal Details'
+                    : activeAccountModal === 'payment'
+                    ? 'Payment Methods'
+                    : activeAccountModal === 'addresses'
+                    ? 'Saved Addresses'
+                    : 'Notifications'}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setActiveAccountModal(null)}
+                  className="p-1.5 rounded-full text-slate-400 hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {activeAccountModal === 'personal' && (
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-xs font-bold text-[#64748B]">Full Name</label>
+                    <input
+                      type="text"
+                      value={profileName}
+                      onChange={(e) => setProfileName(e.target.value)}
+                      className="mt-1 w-full rounded-xl bg-[#F1F5F9] border border-slate-200 px-3.5 py-2.5 text-sm font-semibold text-[#0F172A] focus:outline-none focus:border-[#2F49F3]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-[#64748B]">Email Address</label>
+                    <input
+                      type="email"
+                      value={profileEmail}
+                      onChange={(e) => setProfileEmail(e.target.value)}
+                      className="mt-1 w-full rounded-xl bg-[#F1F5F9] border border-slate-200 px-3.5 py-2.5 text-sm font-semibold text-[#0F172A] focus:outline-none focus:border-[#2F49F3]"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {activeAccountModal === 'payment' && (
+                <div className="space-y-2">
+                  {(
+                    [
+                      'JazzCash Escrow',
+                      'Easypaisa Escrow',
+                      'NayaPay Escrow',
+                      'Cash on Verification',
+                    ] as const
+                  ).map((method) => (
+                    <button
+                      key={method}
+                      type="button"
+                      onClick={() => setPreferredPayment(method)}
+                      className={`w-full px-3.5 py-3 rounded-xl border text-left text-sm font-bold flex items-center justify-between cursor-pointer transition ${
+                        preferredPayment === method
+                          ? 'bg-[#EEF1FF] border-[#2F49F3] text-[#2F49F3]'
+                          : 'bg-white border-slate-200 text-[#0F172A]'
+                      }`}
+                    >
+                      <span>{method}</span>
+                      {preferredPayment === method && <Check className="w-4 h-4" />}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {activeAccountModal === 'addresses' && (
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-xs font-bold text-[#64748B]">Default Sector</label>
+                    <div className="flex flex-wrap gap-1.5 mt-1.5">
+                      {['G-13', 'F-10', 'F-7', 'DHA', 'Johar Town', 'Gulberg', 'Wapda Town'].map(
+                        (area) => (
+                          <button
+                            key={area}
+                            type="button"
+                            onClick={() => setSelectedArea(area)}
+                            className={`px-3 py-1.5 rounded-full text-xs font-bold cursor-pointer transition ${
+                              selectedArea === area
+                                ? 'bg-[#2F49F3] text-white'
+                                : 'bg-[#F1F5F9] text-[#334155]'
+                            }`}
+                          >
+                            {area}
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-[#64748B]">Street / House</label>
+                    <input
+                      type="text"
+                      value={savedStreet}
+                      onChange={(e) => setSavedStreet(e.target.value)}
+                      className="mt-1 w-full rounded-xl bg-[#F1F5F9] border border-slate-200 px-3.5 py-2.5 text-sm font-semibold text-[#0F172A] focus:outline-none focus:border-[#2F49F3]"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {activeAccountModal === 'notifications' && (
+                <div className="flex items-center justify-between rounded-xl bg-[#F8FAFC] border border-slate-200 p-3.5">
+                  <div>
+                    <div className="text-sm font-bold text-[#0F172A]">
+                      Live Arrival & Ustad Alerts
+                    </div>
+                    <div className="text-xs text-[#64748B]">
+                      Notify when your Ustad dispatches or arrives at your gate
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setNotificationsEnabled((v) => !v)}
+                    className={`w-12 h-7 rounded-full p-1 transition cursor-pointer ${
+                      notificationsEnabled ? 'bg-[#2F49F3]' : 'bg-slate-300'
+                    }`}
+                  >
+                    <div
+                      className={`w-5 h-5 rounded-full bg-white transition-transform ${
+                        notificationsEnabled ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setActiveAccountModal(null)}
+                className="w-full py-3 rounded-xl bg-[#2F49F3] text-white font-extrabold text-sm cursor-pointer"
+              >
+                Save Changes
+              </button>
+            </div>
+          </div>
         )}
 
         {/* ════════════════════════════════════════════════════════════════════
@@ -2216,20 +3238,39 @@ export function App() {
                     <span className="text-[10px] text-[#94A3B8] mt-1 px-1">{m.time}</span>
                   </div>
                 ))}
+
+                {isSendingChat && (
+                  <div className="flex flex-col items-start">
+                    <div className="rounded-[16px] rounded-bl-xs bg-white border border-slate-200 px-3.5 py-2.5 text-xs font-semibold text-[#64748B] flex items-center gap-1.5 shadow-2xs">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#2F49F3] animate-bounce" />
+                      <span
+                        className="w-1.5 h-1.5 rounded-full bg-[#2F49F3] animate-bounce"
+                        style={{ animationDelay: '120ms' }}
+                      />
+                      <span
+                        className="w-1.5 h-1.5 rounded-full bg-[#2F49F3] animate-bounce"
+                        style={{ animationDelay: '240ms' }}
+                      />
+                      <span className="ml-1">{confirmedBooking.provider_name.split(' ')[0]} typing...</span>
+                    </div>
+                  </div>
+                )}
               </div>
 
-              {/* 1-Tap Roman Urdu Quick Reply Chips */}
+              {/* 1-Tap Roman Urdu Quick Reply Chips (Dynamic per Booked Service) */}
               <div className="px-3 py-2 bg-white border-t border-slate-100 flex flex-wrap gap-1.5">
-                {QUICK_CHAT_CHIPS.map((chip) => (
-                  <button
-                    key={chip}
-                    type="button"
-                    onClick={() => handleSendChatMessage(chip)}
-                    className="text-[11px] font-bold text-[#2F49F3] bg-[#EEF1FF] hover:bg-[#E0E7FF] px-2.5 py-1.5 rounded-full transition cursor-pointer"
-                  >
-                    {chip}
-                  </button>
-                ))}
+                {[...BASE_CHAT_CHIPS, getServiceChatContext(confirmedBooking.service_type).extraChip].map(
+                  (chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      onClick={() => handleSendChatMessage(chip)}
+                      className="text-[11px] font-bold text-[#2F49F3] bg-[#EEF1FF] hover:bg-[#E0E7FF] px-2.5 py-1.5 rounded-full transition cursor-pointer"
+                    >
+                      {chip}
+                    </button>
+                  )
+                )}
               </div>
 
               {/* Chat Input Bar */}
@@ -2272,8 +3313,11 @@ export function App() {
                 </span>
                 <div className="text-xl font-extrabold">{confirmedBooking.provider_name}</div>
                 <div className="text-xs text-slate-400 font-mono tabular-nums">
-                  {String(Math.floor(callSeconds / 60)).padStart(2, '0')}:
-                  {String(callSeconds % 60).padStart(2, '0')} · Connected
+                  {callStatus === 'ringing'
+                    ? 'Ringing...'
+                    : `${String(Math.floor(callSeconds / 60)).padStart(2, '0')}:${String(
+                        callSeconds % 60
+                      ).padStart(2, '0')} · Connected`}
                 </div>
               </div>
 
@@ -2283,8 +3327,7 @@ export function App() {
 
               {/* Live Ustad Spoken Audio Caption */}
               <div className="rounded-2xl bg-slate-800/90 border border-slate-700 p-3.5 text-xs text-slate-200 leading-relaxed">
-                "Assalam-o-Alaikum! Main {confirmedBooking.location} Markaz cross kar raha hoon,
-                InshaAllah {liveEtaMinutes} minute mein aapke gate par hoon."
+                "{callCaption}"
               </div>
 
               {/* Call Controls: Mute, Speaker, Switch to Chat, End Call */}
