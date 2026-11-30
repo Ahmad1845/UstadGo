@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 220" width="280" height="220">
+  <style>
+    @keyframes popIn {
+      0% { transform: scale(0.75); opacity: 0; }
+      70% { transform: scale(1.04); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    @keyframes drawU {
+      0% { stroke-dashoffset: 380; }
+      100% { stroke-dashoffset: 0; }
+    }
+    @keyframes dotDrop {
+      0% { transform: translateY(-22px) scale(0.4); opacity: 0; }
+      65% { transform: translateY(3px) scale(1.12); opacity: 1; }
+      100% { transform: translateY(0) scale(1); opacity: 1; }
+    }
+    @keyframes fadeUp {
+      0% { transform: translateY(10px); opacity: 0; }
+      100% { transform: translateY(0); opacity: 1; }
+    }
+    .badge {
+      transform-origin: 140px 76px;
+      animation: popIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    .u-stroke {
+      stroke-dasharray: 380;
+      stroke-dashoffset: 380;
+      animation: drawU 0.8s cubic-bezier(0.4, 0, 0.2, 1) 0.2s forwards;
+    }
+    .gold-dot {
+      transform-origin: 168px 46px;
+      opacity: 0;
+      animation: dotDrop 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.75s forwards;
+    }
+    .wordmark {
+      opacity: 0;
+      animation: fadeUp 0.5s ease-out 0.95s forwards;
+    }
+    .tagline {
+      opacity: 0;
+      animation: fadeUp 0.5s ease-out 1.2s forwards;
+    }
+  </style>
+
+  <!-- Rounded Squircle Mark -->
+  <g class="badge">
+    <rect x="86" y="22" width="108" height="108" rx="28" fill="#2845F5" />
+    <path
+      class="u-stroke"
+      d="M 118 48 L 118 82 C 118 96 128 106 142 106 C 156 106 166 96 166 82 L 166 68"
+      fill="none"
+      stroke="#FFFFFF"
+      stroke-width="12.5"
+      stroke-linecap="round"
+    />
+    <circle class="gold-dot" cx="166" cy="46" r="8" fill="#FFC83D" />
+  </g>
+
+  <!-- Brand Wordmark -->
+  <g class="wordmark">
+    <text
+      x="140"
+      y="168"
+      text-anchor="middle"
+      font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif"
+      font-size="30"
+      font-weight="800"
+      letter-spacing="-0.8"
+    >
+      <tspan fill="#0F172A">Ustad</tspan><tspan fill="#2845F5">Go</tspan>
+    </text>
+  </g>
+
+  <!-- Tagline -->
+  <text
+    class="tagline"
+    x="140"
+    y="192"
+    text-anchor="middle"
+    font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif"
+    font-size="9.5"
+    font-weight="700"
+    letter-spacing="2.2"
+    fill="#8E95A5"
+  >
+    HOME SERVICES AT FAIR PRICES
+  </text>
+</svg>
