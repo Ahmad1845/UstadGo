@@ -392,17 +392,14 @@ async function analyzeMultimodalRequest(payload: {
   voice_used?: boolean;
   location?: string;
 }) {
-  // First consult the Python FastAPI AI microservice on 127.0.0.1:8000
-  const fastApiRes = await callFastApi('/api/orchestrate', payload);
   const heuristic = parseIntentHeuristic(
     payload.text,
     payload.photo_label,
     payload.location || 'G-13'
   );
 
-  const baseIntent = fastApiRes?.intent
-    ? { ...heuristic, ...fastApiRes.intent }
-    : heuristic;
+  // Use heuristic as primary baseline so specific detections (e.g., ceiling fan, PC) aren't overwritten by generic sidecar defaults
+  const baseIntent = heuristic;
 
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {

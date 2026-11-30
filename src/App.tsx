@@ -1936,7 +1936,12 @@ export function App() {
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-[#475569]">
-                    <span>Est. Consumables / Gas / Minor Parts</span>
+                    <span>
+                      {intentData.category === 'AC Technician' ||
+                      intentData.category === 'Geyser Technician'
+                        ? 'Est. Consumables / Gas / Minor Parts'
+                        : 'Est. Spare Parts / Materials'}
+                    </span>
                     <span className="font-extrabold text-[#0F172A] tabular-nums">
                       Rs. {pricingData.consumables_parts.toLocaleString()}
                     </span>
